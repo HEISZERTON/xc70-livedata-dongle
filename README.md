@@ -1,0 +1,90 @@
+# XC70 OBD2 live-data dongle
+
+A small plug-in dongle that reads live data from the car's high-speed CAN bus through the OBD2 port. An ESP32 talks to the bus through an SN65HVD230 transceiver, powered from the port's always-on 12 V through a 5 V buck converter. Everything sits in a 3D-printed enclosure (about 69 x 46 x 25 mm) with the OBD2 plug sticking out 24 mm from one end.
+
+![Enclosure, open](images/preview_open.png)
+
+## Credits
+
+The Volvo CAN request bytes and module decoding this project relies on (ATF temperature, boost, Haldex and the rest on the B5254T2 / AW55 drivetrain) were worked out by **[vtl/volvo-ddd](https://github.com/vtl/volvo-ddd)** ("VOLVO Driver Distraction Display"). Huge thanks to its author for figuring them out. That project is GPL-3.0; any firmware here that reuses its code or tables keeps that licence.
+
+## Repository layout
+
+| Path | What it is |
+|---|---|
+| `cad/obd2_enclosure.scad` | Parametric OpenSCAD source for the enclosure (box, lid, shelf, fit test, assembly preview) |
+| `cad/components/` | Reference models of the boards and connectors, imported by the SCAD file for the assembly preview (not needed to export the printable parts) |
+| `cad/MEASURE_ME.md` | Values still to check with calipers, plus the fastener notes |
+| `stl/` | Ready-to-print STLs: `enclosure_box`, `enclosure_lid`, `enclosure_shelf`, `enclosure_fit_test` |
+| `wiring/wiring.svg`, `wiring/wiring.png` | Wiring schematic |
+| `wiring/svgsch.py` | Python script that draws the schematic (`python wiring/svgsch.py`, needs `cairosvg` for the PNG) |
+| `images/` | Render previews |
+
+## Hardware
+
+| Ref | Part | Notes |
+|---|---|---|
+| J1 | OBD2 (J1962) male plug, right-angle pins | 40 mm (bottom) / 34 mm (top) x 17 mm body. The box wall sits in the groove behind the body |
+| J2 | 4-pin 5.08 mm panel-mount pluggable header | 40 x 15 mm flange on the side wall. Wired in parallel with J1 for bench or harness use |
+| U1 | 5 V buck converter | 12 V in, 5 V out. Check it is rated for at least 28 V input (load-dump spikes) |
+| U2 | SN65HVD230 CAN transceiver board | 3.3 V. Remove its 120 Ω terminator if fitted: the car's bus is already terminated |
+| U3 | ESP32 30-pin dev board, USB-C | USB-C port faces a recessed hole in the end wall |
+
+## Wiring
+
+![Wiring schematic](wiring/wiring.png)
+
+| From | To | Net |
+|---|---|---|
+| OBD2 pin 16 / J2 pin 1 | Buck IN+ | +12 V (always on) |
+| Buck OUT+ | ESP32 VIN (5 V) | +5 V. Never feed it into 3V3 |
+| ESP32 3V3 | SN65HVD230 3V3 | 3.3 V |
+| ESP32 GPIO21 (TWAI TX) | SN65HVD230 D / CTX | CAN TX |
+| ESP32 GPIO22 (TWAI RX) | SN65HVD230 R / CRX | CAN RX |
+| OBD2 pin 6 / J2 pin 3 | SN65HVD230 CANH | CAN-H |
+| OBD2 pin 14 / J2 pin 4 | SN65HVD230 CANL | CAN-L |
+| OBD2 pins 4 and 5, J2 pin 2, buck GND, transceiver GND, ESP32 GND | one common ground | GND |
+
+- HS-CAN runs at 500 kbps on OBD2 pins 6 and 14.
+- The 2 A fuse for J2 lives in the external J2 harness, not inside the box.
+- Use stranded 22–24 AWG wire and heat-shrink every joint.
+- Pin 16 is live with the car off, so plan for deep sleep (or wake on CAN activity) in the firmware to avoid draining the battery.
+
+## Shopping list (fasteners)
+
+All screws are M2.5 and go into brass heat-set inserts (3.6 mm holes).
+
+| Qty | Part | Used for |
+|---|---|---|
+| 6 | M2.5 x 12 pan head | 4 through the shelf, its printed legs and the ESP32 into the floor inserts; 2 through the header flange into the inserts behind the side wall |
+| 2 | M2.5 x 8 countersunk | Lid, at the plug end (the back edge of the lid hooks into the back wall) |
+| 8 | M2.5 heat-set inserts, 3.5 mm OD x 4 mm long | 4 floor bosses, 2 lid posts, 2 header bosses |
+
+## Printing
+
+1. **Print `stl/enclosure_fit_test.stl` first.** It has the plug end, the USB-C wall and the header wall, so you can check the fit in about 20 minutes before printing the whole box.
+2. Print the box upright (open side up) and the lid flat.
+3. Print the shelf top-down, legs up. The legs are 5 mm OD, so check they clear any parts next to your ESP32's mounting holes.
+4. Set the heat-set inserts with a soldering iron before assembly.
+5. Header: cut its 4 pins to about 3 mm, solder the wires on with heat-shrink, and lead the wires straight up.
+
+Clearance is 0.25 mm per side (`clr` in the SCAD file). Adjust it if your printer runs tight or loose.
+
+## Still to check with calipers
+
+These are estimates in `cad/obd2_enclosure.scad`. Measure them, update the values at the top of the file, then re-export in OpenSCAD (F6, then F7). Set `part = "box"` (or `lid`, `shelf`, `fit_test`) to export each piece.
+
+| Parameter | Current guess | What it is |
+|---|---|---|
+| `obd_out_len` | 24.0 | plug length from the groove to the front face |
+| `obd_groove` / `obd_groove_d` | 2.0 wide / 1.0 deep | groove behind the plug body (the box wall sits in it) |
+| `obd_rim_w` x `obd_rim_h` x `obd_rim_t` | 43 x 20 x 2 | back lip |
+| `obd_chamf_h` | 4.0 | height of the angled top corners |
+| `esp_holes` | 2.5 mm in from each corner | ESP32 mounting hole centres |
+| `hdr_fl_t` | 6.0 | header flange thickness |
+| `hdr_body_h` / `hdr_body_d` | 10 / 7 | header body behind the flange: height, and how far it sticks in |
+| `hdr_hole_in` | 5.0 | header flange hole centre, measured from each end |
+
+## Safety
+
+This is a prototype for personal use: a third-party device on the car's CAN bus. Plug it in while parked first and verify it before driving.
