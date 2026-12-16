@@ -22,6 +22,8 @@ The Volvo CAN request bytes and module decoding this project relies on (ATF temp
 
 ## Hardware
 
+> **Your parts may differ.** The enclosure is sized around the exact boards and connectors used in this build (the models in `cad/components/`). ESP32 dev boards, buck converters, CAN transceiver boards, OBD2 plugs and 5.08 mm headers vary between sellers in size, hole positions and port placement. Check your own parts against the models, adjust the values at the top of `cad/obd2_enclosure.scad`, and print the fit test before the full box.
+
 | Ref | Part | Notes |
 |---|---|---|
 | J1 | OBD2 (J1962) male plug, right-angle pins | 40 mm (bottom) / 34 mm (top) x 17 mm body. The box wall sits in the groove behind the body |
