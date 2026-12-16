@@ -54,7 +54,8 @@ The Volvo CAN request bytes and module decoding this project relies on (ATF temp
 |---|---|---|
 | J1 | OBD2 (J1962) male plug, right-angle pins | 40 mm (bottom) / 34 mm (top) x 17 mm body. The box wall sits in the groove behind the body |
 | J2 | 4-pin 5.08 mm panel-mount pluggable header | 40 x 15 mm flange on the side wall. Wired in parallel with J1 for bench or harness use |
-| U1 | 5 V buck converter | 12 V in, 5 V out. Check it is rated for at least 28 V input (load-dump spikes) |
+| U1 | 5 V buck converter | 12 V in, 5 V out, 30 V maximum input |
+| D1 | SMBJ18A TVS diode (unidirectional, SMB) | Across the buck input, cathode to +12 V, anode to GND. Clamps load-dump and switching spikes (about 29 V at its rated pulse current) so they stay under the buck's 30 V limit |
 | U2 | SN65HVD230 CAN transceiver board | 3.3 V. Remove its 120 Ω terminator if fitted: the car's bus is already terminated |
 | U3 | ESP32 30-pin dev board, USB-C | USB-C port faces a recessed hole in the end wall |
 
@@ -65,14 +66,16 @@ The Volvo CAN request bytes and module decoding this project relies on (ATF temp
 | From | To | Net |
 |---|---|---|
 | OBD2 pin 16 / J2 pin 1 | Buck IN+ | +12 V (always on) |
+| +12 V at buck IN+ | D1 cathode (anode to GND) | TVS clamp across the buck input |
 | Buck OUT+ | ESP32 VIN (5 V) | +5 V. Never feed it into 3V3 |
 | ESP32 3V3 | SN65HVD230 3V3 | 3.3 V |
 | ESP32 GPIO21 (TWAI TX) | SN65HVD230 D / CTX | CAN TX |
 | ESP32 GPIO22 (TWAI RX) | SN65HVD230 R / CRX | CAN RX |
 | OBD2 pin 6 / J2 pin 3 | SN65HVD230 CANH | CAN-H |
 | OBD2 pin 14 / J2 pin 4 | SN65HVD230 CANL | CAN-L |
-| OBD2 pins 4 and 5, J2 pin 2, buck GND, transceiver GND, ESP32 GND | one common ground | GND |
+| OBD2 pins 4 and 5, J2 pin 2, buck GND, D1 anode, transceiver GND, ESP32 GND | one common ground | GND |
 
+- D1 protects the buck from voltage spikes on the car's 12 V line (load dump, starter and alternator transients). Fit it right at the buck's input pins, with the stripe (cathode) to +12 V.
 - HS-CAN runs at 500 kbps on OBD2 pins 6 and 14.
 - The 2 A fuse for J2 lives in the external J2 harness, not inside the box.
 - Use stranded 22–24 AWG wire and heat-shrink every joint.

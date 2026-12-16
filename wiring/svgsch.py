@@ -46,7 +46,13 @@ line([j1l,(xL,185),(xL,yL)],GRN); line([j2l,(xL,370)],GRN); dot(xL,370,GRN)
 
 # ---------- fuse + TVS ----------
 line([(xV,110),(435,110)],RED)
-line([(435,110),(560,110)],RED)
+line([(435,110),(560,110)],RED); dot(480,110,RED)
+# TVS (cathode up) across the buck input
+line([(480,110),(480,150)],RED)
+o.append(f'<polygon points="470,170 490,170 480,152" fill="#fff" stroke="{RED}" stroke-width="2"/>')
+line([(468,150),(492,150)],RED,2); line([(468,150),(464,145)],RED,2); line([(492,150),(496,155)],RED,2)
+line([(480,170),(480,182)],BLK); gnd(480,182,6)
+txt(496,168,'D1  TVS SMBJ18A',10,c=RED); txt(496,181,'clamps spikes',10,c=RED)
 
 # ---------- U1 buck ----------
 box(582,80,150,90,'U1  5 V buck','12 V in → 5 V out','#dcebd5')
@@ -78,7 +84,7 @@ txt(530,103,'+12 V',11,'middle',c=RED,weight='bold')
 
 # ---------- notes ----------
 y0=650
-gnd(52,y0-8,0); txt(72,y0+2,'Common ground. Every ground symbol is the same net: OBD2 pins 4 and 5, header pin 2, buck GND, SN65HVD230 GND, ESP32 GND.',12,weight='bold')
+gnd(52,y0-8,0); txt(72,y0+2,'Common ground. Every ground symbol is the same net: OBD2 pins 4 and 5, header pin 2, buck GND, SN65HVD230 GND, ESP32 GND and the TVS.',12,weight='bold')
 txt(40,y0+26,'• Buck 5 V goes to the ESP32 VIN/5V pin, never to 3V3.   • SN65HVD230 runs from the ESP32 3V3 pin.   • HS-CAN, 500 kbps (OBD2 pins 6 and 14).',12)
 txt(40,y0+46,'• Remove the transceiver board’s 120 Ω terminator if fitted: the car’s bus is already terminated.   • Stranded 22–24 AWG; header pins trimmed to ~3 mm and heat-shrunk.',12)
 
