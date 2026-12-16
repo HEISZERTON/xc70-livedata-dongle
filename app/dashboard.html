@@ -253,8 +253,8 @@ function body(w, s) {
         <circle cx="${CX}" cy="${CY}" r="4" fill="#f3e9dc"/>
         <text class="gv" x="${CX}" y="97" text-anchor="middle" font-size="18">—</text>
         <text x="${CX}" y="108" text-anchor="middle" font-size="9" fill="#a89a86">${u}</text>
-        <text x="${pt(A0, R)[0].toFixed(1)}" y="${(pt(A0, R)[1] + 15).toFixed(1)}" text-anchor="middle" font-size="8" fill="#a89a86">${esc(fmt(s, lo))}</text>
-        <text x="${pt(A1, R)[0].toFixed(1)}" y="${(pt(A1, R)[1] + 15).toFixed(1)}" text-anchor="middle" font-size="8" fill="#a89a86">${esc(fmt(s, hi))}</text></svg>`;
+        <text x="${pt(A0, R)[0].toFixed(1)}" y="${(pt(A0, R)[1] + 15).toFixed(1)}" text-anchor="middle" font-size="8" fill="#a89a86">${esc(fmt(s, lo).replace(/\.0+$/, ""))}</text>
+        <text x="${pt(A1, R)[0].toFixed(1)}" y="${(pt(A1, R)[1] + 15).toFixed(1)}" text-anchor="middle" font-size="8" fill="#a89a86">${esc(fmt(s, hi).replace(/\.0+$/, ""))}</text></svg>`;
     }
     case 'bar': {
       const mk = wh != null && wh < hi ? `<u style="left:${(frac(wh, lo, hi) * 100).toFixed(1)}%"></u>` : '';
