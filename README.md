@@ -78,7 +78,24 @@ The Volvo CAN request bytes and module decoding this project relies on (ATF temp
 - Use stranded 22–24 AWG wire and heat-shrink every joint.
 - Pin 16 is live with the car off, so plan for deep sleep (or wake on CAN activity) in the firmware to avoid draining the battery.
 
-## Shopping list (fasteners)
+## Two ways to connect: OBD2 plug or hard-wired header
+
+The OBD2 plug (J1) and the 4-pin header (J2) are wired in parallel, so the dongle works either way. Which one to use depends on how long it stays in the car.
+
+**OBD2 plug: for temporary use.** Plug it in for testing, a road trip or a quick diagnostic session, then take it out. The OBD2 port is a service connector, not a place to leave a device for good:
+- A dongle hanging off the port can be knocked by the driver's knee or feet and work loose, or damage the port over time.
+- Pin 16 is live all the time, even with the car off, so a dongle left plugged in keeps drawing power from the battery.
+- It ties up the port, which you need free for scan tools and inspections.
+
+**Hard-wired through the 4-pin header: for full-time use.** Make a small harness from the J2 plug to the car's wiring behind the dash: CAN-H, CAN-L, ground and +12 V.
+- The connection is tidy, out of the way, and won't vibrate loose.
+- The 2 A inline fuse in the harness protects the car's wiring if anything shorts.
+- The OBD2 port stays free.
+- You can take +12 V from an **ignition-switched** feed (an add-a-fuse tap on a switched circuit), so the dongle turns off with the car.
+
+Hard-wiring only stops battery drain if the +12 V comes from a switched feed. If you take it from an always-on source, the firmware has to put the ESP32 into deep sleep when the car is off. Also, when the dongle is hard-wired, don't plug it into the OBD2 port at the same time, and remember the plug's pins are live while the harness is connected.
+
+
 
 All screws are M2.5 and go into brass heat-set inserts (3.6 mm holes).
 
