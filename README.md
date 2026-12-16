@@ -16,7 +16,7 @@ The ESP32 runs its own Wi-Fi hotspot and serves a live dashboard, so "the app" i
 |---|---|---|
 | <img src="images/app_drive.png" width="240" alt="Drive page: current gear, speed, RPM gauge, boost and ATF gauges, coolant bar"> | <img src="images/app_gearbox.png" width="240" alt="Gearbox page: gear, selector, ATF graph, gear ratio, torque, solenoid currents"> | <img src="images/app_customize.png" width="240" alt="Tile settings: value, style, size, label, scale and warning limits"> |
 
-**Customizable.** Tap the pencil to edit. Every tile can show any value as a round gauge, bar, big number, graph or list row, in three sizes, with your own label, scale and warning limits (the tile turns red past them). Add, remove and reorder tiles, and add, rename, reorder or delete pages. The layout is saved on the phone, and Settings can copy it as text to move it to another phone or the head unit. Metric or imperial units.
+**Customizable.** Tap the pencil to edit. Every tile can show any value as a round gauge, bar, big number, graph or list row, in three sizes, with your own label, scale and warning limits (the tile turns red past them). Add, remove and reorder tiles, and add, rename, reorder or delete pages. The layout is saved on the phone, and Settings can copy it as text to move it to another phone or the head unit. Temperature, pressure and speed each have their own unit setting (°C or °F; psi, bar or kPa; km/h or mph), so metric with boost in psi works. It starts in °C, psi and km/h.
 
 **What it shows.** Every value [vtl/volvo-ddd](https://github.com/vtl/volvo-ddd) reads on the high-speed CAN bus, about 45 in all:
 

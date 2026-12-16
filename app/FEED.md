@@ -23,7 +23,7 @@ Each WebSocket message (and the `live.json` reply) is one JSON object:
 
 - `t` is the dongle's uptime in milliseconds.
 - `v` holds the values that were updated since the last message, keyed by the signal `id` in `signals.json`. A message doesn't have to carry every value.
-- Numbers are in the base unit listed in `signals.json` (°C, bar, kPa, km/h, %, mA, Nm). Clients convert to imperial themselves.
+- Numbers are in the base unit listed in `signals.json` (°C, bar, kPa, km/h, %, mA, Nm). Clients convert units themselves (the dashboard lets temperature, pressure and speed each be set separately).
 - `kind` in `signals.json` says what the value is: `num` (a number), `text` (a short string such as a gear, `N R 1 2 3 4 5` or the selector `P R N D`) or `bool` (`true`/`false`).
 - A value the dongle can't read is simply left out. The dashboard greys out a tile when its value hasn't been updated for 3 seconds.
 
@@ -69,10 +69,10 @@ A few units are best guesses because volvo-ddd doesn't print them (mass air flow
 
 ## Layouts
 
-The dashboard saves its pages and tiles in the phone browser's local storage (key `xc70-dash-v1`). Settings → Layout copies the layout as JSON, so the same layout can be pasted into another phone or a future head-unit app:
+The dashboard saves its pages and tiles in the phone browser's local storage (key `xc70-dash-v2`). Settings → Layout copies the layout as JSON, so the same layout can be pasted into another phone or a future head-unit app:
 
 ```json
-{"v": 1, "units": "metric", "pages": [{"name": "Drive", "w": [{"s": "rpm", "t": "gauge", "z": "l", "hi": 6000}]}]}
+{"v": 2, "u": {"t": "°C", "p": "psi", "s": "km/h"}, "pages": [{"name": "Drive", "w": [{"s": "rpm", "t": "gauge", "z": "l", "hi": 6000}]}]}
 ```
 
 `s` is the signal id, `t` the style (`gauge`, `bar`, `number`, `graph`, `text`, `lamp`, `list`), `z` the size (`s` small, `m` wide, `l` large), and the optional `min`, `max`, `hi`, `lo` (scale and warning limits) and `l` (label) are in base units.
