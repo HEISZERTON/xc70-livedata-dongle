@@ -27,6 +27,26 @@ Each WebSocket message (and the `live.json` reply) is one JSON object:
 - `kind` in `signals.json` says what the value is: `num` (a number), `text` (a short string such as a gear, `N R 1 2 3 4 5` or the selector `P R N D`) or `bool` (`true`/`false`).
 - A value the dongle can't read is simply left out. The dashboard greys out a tile when its value hasn't been updated for 3 seconds.
 
+## Commands (car actions)
+
+The dashboard's wrench button sends a command over the same WebSocket:
+
+```json
+{"cmd": "sri_reset"}
+```
+
+The dongle does it and answers `{"ack": "sri_reset", "ok": true}`, or `{"ack": "sri_reset", "ok": false, "err": "why"}`. The commands are listed under `actions` in `signals.json`:
+
+| `cmd` | What it does | Frame sent (CAN ID `0x000FFFFE`, extended) |
+|---|---|---|
+| `sri_reset` | Resets the service reminder (SRI) in the instrument cluster | `CB 51 B2 01 00 00 00 00` |
+| `tcm_adapt_reset` | Resets the AW55 gearbox's learned shift adaptation | `CB 6E B2 50 00 00 00 00` |
+| `poll_pause` | Pauses or resumes all requests from the dongle (for when another scan tool is plugged in) | none |
+
+Both car commands are sent once, exactly as volvo-ddd sends them. The firmware must refuse them unless the car is stopped (every wheel speed under 1 km/h); the dashboard also asks for a second tap and won't send them while moving.
+
+volvo-ddd's README also lists "reset crash mode", but its code has no such command, so it isn't here. Its other buttons (raising the navigation screen, the rear-seat screens) work through wires to those screens, not CAN.
+
 ## Where the values come from
 
 Everything comes from the high-speed CAN bus (500 kbps, OBD2 pins 6 and 14). The request bytes and decoding are those worked out by [vtl/volvo-ddd](https://github.com/vtl/volvo-ddd) for the 2005 XC70 B5254T2 / AW55, which is the same P2 drivetrain as this car. `signals.json` is a derived work of that project and, like it, is GPL-3.0.
