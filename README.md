@@ -27,7 +27,7 @@ These screenshots come from `app/dashboard_mockup.html`, a design mock-up with s
 ## Roadmap
 
 - **Stage 1 (now):** finish the enclosure, wire it up, write the ESP32 firmware, and get the phone dashboard showing real data from the car.
-- **Stage 2 (later):** broadcast the live data to an aftermarket Android head unit (radio) running custom software, so the gauges show full-time on the dash screen instead of a phone. The ESP32 already serves the data over Wi-Fi, so the head unit can join the same network and read the same data feed, either in the existing web dashboard or in a dedicated Android app.
+- **Stage 2 (later):** broadcast the live data to an aftermarket Android head unit (radio) running custom software, so the gauges show full-time on the dash screen instead of a phone. Because the ESP32 will serve its data over Wi-Fi, the head unit can join the same network and read the same data feed, either in the existing web dashboard or in a dedicated Android app.
 
 ## Credits
 
