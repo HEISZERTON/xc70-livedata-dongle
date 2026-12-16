@@ -2,9 +2,28 @@
 
 A small plug-in dongle that reads live data from the car's high-speed CAN bus through the OBD2 port. An ESP32 talks to the bus through an SN65HVD230 transceiver, powered from the port's always-on 12 V through a 5 V buck converter. Everything sits in a 3D-printed enclosure (about 69 x 46 x 25 mm) with the OBD2 plug sticking out 24 mm from one end.
 
+> **Work in progress.** This project is still being built and tested. The files here will be updated as the hardware is assembled and the firmware is written and tested in the car, so expect changes.
+
 | Top view (see-through) | Exploded view |
 |---|---|
 | ![Top view](images/top_view.png) | ![Exploded view](images/exploded_view.png) |
+
+## The app
+
+The ESP32 runs its own Wi-Fi hotspot and serves a live gauge dashboard, so "the app" is just your phone's browser pointed at the dongle: no account, no cloud, nothing stored. It polls the Volvo modules the same way a factory tester does and turns the replies into numbers.
+
+| Driving | Diagnostics |
+|---|---|
+| <img src="images/app_drive.png" width="260" alt="Driving tab: ATF temperature, boost, RPM, coolant, speed"> | <img src="images/app_diag.png" width="260" alt="Diagnostics tab: fault codes, battery, intake air, Haldex, ATF, fuel trim, CAN bus"> |
+
+**Driving:** ATF (transmission) temperature, boost, RPM, coolant and speed. **Diagnostics:** fault-code count, battery voltage, intake air temperature, Haldex AWD status, ATF temperature, short-term fuel trim and CAN bus health.
+
+These screenshots come from `app/dashboard_mockup.html`, a design mock-up with simulated values.
+
+## Software status
+
+- **Stage 1 (now):** ESP32 firmware that reads ATF temperature, boost, coolant, RPM and Haldex data over HS-CAN (TWAI on GPIO21/22, 500 kbps) and serves the dashboard above over Wi-Fi. *Not written yet.* It will be added here once it's working in the car.
+- **Stage 2 (later):** show the same dashboard on the in-dash head-unit screen.
 
 ## Credits
 
@@ -20,7 +39,8 @@ The Volvo CAN request bytes and module decoding this project relies on (ATF temp
 | `stl/` | Ready-to-print STLs: `enclosure_box`, `enclosure_lid`, `enclosure_shelf`, `enclosure_fit_test` |
 | `wiring/wiring.svg`, `wiring/wiring.png` | Wiring schematic |
 | `wiring/svgsch.py` | Python script that draws the schematic (`python wiring/svgsch.py`, needs `cairosvg` for the PNG) |
-| `images/` | Render previews |
+| `app/dashboard_mockup.html` | Design mock-up of the phone dashboard (open it in a browser; add `#diag` for the Diagnostics tab) |
+| `images/` | Enclosure and app previews |
 
 ## Hardware
 
