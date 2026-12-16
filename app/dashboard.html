@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>XC70 live</title>
+<meta name="claude:search" content="A customizable live car dashboard for a Volvo XC70 data dongle. Pick which engine, gearbox and AWD values to show and show each as a round gauge, bar, big number, graph or list row, on pages you arrange. Dark amber gauge-cluster look; runs on simulated data until the dongle is connected.">
+<!--
+  XC70 live-data dashboard. The ESP32 serves this one file at http://192.168.4.1/ and streams values on ws://192.168.4.1/ws
+  (see app/FEED.md). Opened anywhere else it runs on simulated data.
+  The signal list below is generated from app/signals.json by app/embed_signals.py: edit signals.json, then run the script.
+-->
+<style>
+:root{color-scheme:dark;--bg:#110e0b;--panel:#1d1915;--panel2:#262019;--ink:#f3e9dc;--mut:#a89a86;--line:#352e26;
+  --amb:#ffa94d;--hot:#ff5a3c;--grn:#6fc27a;--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 var(--sans);-webkit-font-smoothing:antialiased;overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--amb);outline-offset:2px}
+header{position:sticky;top:0;z-index:5;background:var(--bg);padding:calc(8px + env(safe-area-inset-top)) 12px 0}
+.top{display:flex;align-items:center;gap:8px}
+.logo{font-weight:800;font-size:17px;letter-spacing:.01em;margin-right:auto}
+.logo b{color:var(--amb)}
+.logo span{color:var(--mut);font-weight:500;font-size:12px}
+.stat{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:700;color:var(--amb)}
+.stat i{width:7px;height:7px;border-radius:50%;background:currentColor;box-shadow:0 0 8px currentColor}
+.stat.live{color:var(--grn)}.stat.off{color:var(--hot)}
+.ib{width:38px;height:38px;border-radius:10px;border:1px solid var(--line);background:var(--panel);display:grid;place-items:center;padding:0}
+.ib.on{background:var(--amb);color:#14110e;border-color:var(--amb)}
+.ib svg{width:18px;height:18px}
+nav{display:flex;gap:6px;overflow-x:auto;padding:10px 0 10px;scrollbar-width:none}
+nav::-webkit-scrollbar{display:none}
+nav button{flex:none;border:1px solid transparent;background:none;color:var(--mut);font-weight:700;font-size:13px;padding:8px 13px;border-radius:9px}
+nav button.on{background:var(--amb);color:#14110e}
+nav button.add{border:1px dashed var(--line)}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));grid-auto-rows:118px;grid-auto-flow:dense;gap:8px;padding:0 12px calc(16px + env(safe-area-inset-bottom))}
+.w{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:8px 10px;display:flex;flex-direction:column;overflow:hidden}
+.z-m{grid-column:span 2}.z-l{grid-column:span 2;grid-row:span 2}
+.w .lb{font-size:11px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.w .vl{font-family:var(--mono);font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.w .vl small{font-size:.45em;color:var(--mut);font-weight:500;margin-left:3px}
+.w.hot{border-color:var(--hot)}.w.hot .vl,.w.hot .gv{color:var(--hot)}
+.w.stale .vl,.w.stale .gv{color:var(--mut)}
+.w.na .vl{font-size:13px!important;color:var(--mut);font-family:var(--sans);font-weight:500}
+/* number */
+.t-number .vl{margin:auto 0 4px;font-size:34px}.z-l.t-number .vl{font-size:64px}
+/* text (gear) */
+.t-text{align-items:center}.t-text .lb{align-self:stretch}
+.t-text .vl{margin:auto;font-size:56px;line-height:1;color:var(--amb)}.z-l.t-text .vl{font-size:120px}
+/* gauge */
+.t-gauge{padding:6px 6px 4px}.t-gauge svg{flex:1;width:100%;min-height:0}
+.gv{font-family:var(--mono);font-weight:700;fill:var(--ink)}
+/* bar */
+.t-bar .row{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.t-bar .vl{font-size:24px}
+.trk{height:12px;border-radius:6px;background:var(--panel2);margin-top:auto;position:relative;overflow:hidden}
+.trk b{position:absolute;inset:0 auto 0 0;background:var(--amb);border-radius:6px;transition:width .15s}
+.trk u{position:absolute;top:0;bottom:0;width:2px;background:var(--hot)}
+.w.hot .trk b{background:var(--hot)}
+.rng{display:flex;justify-content:space-between;font-size:10px;color:var(--mut);font-family:var(--mono);margin-top:3px}
+/* graph */
+.t-graph .row{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.t-graph .vl{font-size:20px}.t-graph canvas{flex:1;width:100%;min-height:0;margin-top:4px}
+/* lamp */
+.t-lamp{align-items:center}.t-lamp .lb{align-self:stretch}
+.lamp{width:34px;height:34px;border-radius:50%;margin:auto auto 4px;background:var(--panel2);border:2px solid var(--line)}
+.w.on .lamp{background:var(--amb);border-color:var(--amb);box-shadow:0 0 16px var(--amb)}
+.t-lamp .vl{font-size:13px;margin-bottom:2px}
+/* list row */
+.t-list{flex-direction:row;align-items:center;justify-content:space-between;gap:10px}
+.t-list .lb{font-size:14px;color:var(--ink);white-space:normal}.t-list .vl{font-size:17px}
+main.list-only{grid-auto-rows:auto}
+.w.t-list{grid-column:1/-1;min-height:50px}
+/* edit mode */
+.ed{display:none;position:absolute;inset:0;background:rgba(17,14,11,.55);border-radius:13px;align-items:flex-start;justify-content:flex-end;gap:4px;padding:5px}
+.editing .ed{display:flex}
+.ed button{width:34px;height:34px;border-radius:9px;border:1px solid var(--line);background:var(--panel2);display:grid;place-items:center;padding:0;font-size:15px}
+.ed .cfg{position:absolute;inset:0;width:auto;height:auto;background:none;border:2px dashed var(--amb);border-radius:13px;opacity:.6}
+.ed button:not(.cfg){position:relative}
+.addw{border:1px dashed var(--line);background:none;border-radius:14px;color:var(--mut);font-weight:700;display:none}
+.editing .addw{display:block}
+/* sheet */
+.scrim{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:20;display:none;align-items:flex-end;justify-content:center}
+.scrim.on{display:flex}
+.sheet{background:var(--panel);border:1px solid var(--line);border-bottom:0;border-radius:18px 18px 0 0;width:100%;max-width:560px;max-height:88vh;overflow:auto;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
+.sheet h3{margin:0 0 12px;font-size:17px}
+.fld{margin:0 0 14px}
+.fld>label,.fld>.lt{display:block;font-size:12px;color:var(--mut);margin-bottom:5px}
+.sheet select,.sheet input,.sheet textarea{width:100%;font-size:16px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 11px}
+.sheet textarea{min-height:110px;font:13px/1.4 var(--mono)}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{flex:1 0 auto;min-height:42px;border-radius:10px;border:1px solid var(--line);background:var(--bg);font-weight:600;font-size:14px;padding:0 12px}
+.seg button.on{background:var(--amb);border-color:var(--amb);color:#14110e}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.acts{display:flex;gap:8px;margin-top:6px}
+.acts button{flex:1;min-height:46px;border-radius:11px;border:1px solid var(--line);background:var(--panel2);font-weight:700}
+.acts .pri{background:var(--amb);border-color:var(--amb);color:#14110e}
+.acts .dng{color:var(--hot)}
+.note{font-size:12.5px;color:var(--mut);margin:4px 0 0}
+@media (prefers-reduced-motion:reduce){.trk b{transition:none}}
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <div class="logo">XC<b>70</b> <span>live</span></div>
+    <div class="stat" id="stat"><i></i><span>SIMULATED</span></div>
+    <button class="ib" id="bEdit" aria-label="Customize layout" title="Customize"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13 7l4 4"/></svg></button>
+    <button class="ib" id="bSet" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>
+  </div>
+  <nav id="tabs"></nav>
+</header>
+<main id="grid"></main>
+<div class="scrim" id="scrim"><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
+
+<script type="application/json" id="signals">
+{"format":"xc70-signals/1","about":"Every value the dongle can put in its live feed. Request bytes and decoding are taken from vtl/volvo-ddd (data/2005_xc70_b5254t2_aw55_us.h), GPL-3.0, by its author; this file is a derived work under the same licence. Units are the base units the feed uses; the app converts to imperial on the phone.","request":{"can_id":"0x000FFFFE","extended":true,"dlc":8,"layout":"byte0 = 0xC8 + len(req) + 1, byte1 = module req id, then the req bytes, zero-padded to 8","reply":"the module answers on its reply CAN ID; multi-frame replies (byte0 bit 7 set on the first frame) are reassembled first, and b[n] below indexes the reassembled reply the way volvo-ddd's bytes[n] does"},"modules":{"ECM":{"name":"Engine (ECM)","req":"0x7A","reply":"0x01200021","bus":"HS"},"TCM":{"name":"Gearbox (TCM, AW55)","req":"0x6E","reply":"0x01200005","bus":"HS"},"DEM":{"name":"Haldex AWD (DEM)","req":"0x1A","reply":"0x01204001","bus":"HS"},"REM":{"name":"Rear electronics (REM)","req":"0x46","reply":"0x00800401","bus":"LS"},"CCM":{"name":"Climate (CCM)","req":"0x29","reply":"0x00801001","bus":"LS"},"DONGLE":{"name":"Dongle","bus":"none"}},"signals":[{"id":"rpm","name":"Engine RPM","module":"ECM","kind":"num","unit":"rpm","min":0,"max":7000,"dp":0,"warn_hi":6000,"req":"A6 10 93 01","decode":"(256*b[5]+b[6])/4","every_ms":100},{"id":"boost","name":"Boost","module":"ECM","kind":"num","unit":"bar","min":-0.8,"max":1.2,"dp":2,"warn_hi":1.0,"calc":"(boost_abs - baro) / 100","note":"gauge pressure, as volvo-ddd's boost gauge shows it"},{"id":"boost_abs","name":"Boost pressure (absolute)","module":"ECM","kind":"num","unit":"kPa","min":0,"max":250,"dp":0,"req":"A6 10 EF 01","decode":"(256*b[5]+b[6])/25.6/10","every_ms":75},{"id":"baro","name":"Ambient air pressure","module":"ECM","kind":"num","unit":"kPa","min":70,"max":110,"dp":1,"req":"A6 10 05 01","decode":"b[5]*5/10","every_ms":2000},{"id":"coolant","name":"Coolant temperature","module":"ECM","kind":"num","unit":"°C","min":40,"max":130,"dp":0,"warn_hi":108,"req":"A6 10 B8 01","decode":"b[5]*0.75-48","every_ms":1000},{"id":"iat","name":"Intake air temperature","module":"ECM","kind":"num","unit":"°C","min":-20,"max":80,"dp":0,"req":"A6 10 AF 01","decode":"b[5]*0.75-48","every_ms":1000},{"id":"throttle","name":"Throttle angle","module":"ECM","kind":"num","unit":"%","min":0,"max":100,"dp":0,"req":"A6 10 4E 01","decode":"b[5]*100/255","every_ms":250},{"id":"maf","name":"Mass air flow","module":"ECM","kind":"num","unit":"kg/h","min":0,"max":800,"dp":0,"req":"A6 10 9A 01","decode":"int16(256*b[5]+b[6])*0.1","every_ms":250,"note":"volvo-ddd shows no unit; kg/h is a guess to confirm in the car"},{"id":"stft","name":"Short-term fuel trim","module":"ECM","kind":"num","unit":"%","min":-25,"max":25,"dp":1,"req":"A6 10 51 01","decode":"((256*b[5]+b[6])*2/65535 - 1)*100","every_ms":250,"note":"volvo-ddd reads a factor around 1.00; shown here as % from 1.00"},{"id":"ltft_lo","name":"Long-term fuel trim, idle","module":"ECM","kind":"num","unit":"","min":-10,"max":10,"dp":2,"req":"A6 11 4C 01","decode":"int16(256*b[5]+b[6])*0.046875","every_ms":2000,"note":"additive trim; unit not confirmed"},{"id":"ltft_mid","name":"Long-term fuel trim, mid","module":"ECM","kind":"num","unit":"%","min":-25,"max":25,"dp":1,"req":"A6 11 4E 01","decode":"int16(256*b[5]+b[6])*0.00003052*100","every_ms":2000},{"id":"ltft_hi","name":"Long-term fuel trim, high","module":"ECM","kind":"num","unit":"%","min":-25,"max":25,"dp":1,"req":"A6 11 50 01","decode":"int16(256*b[5]+b[6])*0.00003052*100","every_ms":2000},{"id":"fuel_pressure","name":"Fuel rail pressure","module":"ECM","kind":"num","unit":"kPa","min":0,"max":600,"dp":0,"req":"A6 15 7D 01","decode":"int16(256*b[5]+b[6])*0.072479248-69","every_ms":250},{"id":"fuel_pump","name":"Fuel pump duty","module":"ECM","kind":"num","unit":"%","min":0,"max":100,"dp":0,"req":"A6 15 83 01","decode":"int16(256*b[5]+b[6])*0.0015287890625","every_ms":250},{"id":"tcv","name":"Turbo control valve duty","module":"ECM","kind":"num","unit":"%","min":0,"max":100,"dp":0,"req":"A6 10 2D 01","decode":"b[5]*191.25/255","every_ms":250,"note":"scaling as in volvo-ddd; confirm the range in the car"},{"id":"ign","name":"Ignition timing","module":"ECM","kind":"num","unit":"° BTDC","min":-10,"max":40,"dp":1,"req":"A6 10 2C 01","decode":"b[5]*191.25/255","every_ms":250},{"id":"vvt_in","name":"VVT inlet angle","module":"ECM","kind":"num","unit":"°","min":-10,"max":50,"dp":1,"req":"A6 13 63 01","decode":"int16(256*b[5]+b[6])*0.0390625","every_ms":250},{"id":"vvt_ex","name":"VVT exhaust angle","module":"ECM","kind":"num","unit":"°","min":-10,"max":50,"dp":1,"req":"A6 13 62 01","decode":"int16(256*b[5]+b[6])*0.0390625","every_ms":250},{"id":"fan","name":"Engine fan duty","module":"ECM","kind":"num","unit":"%","min":0,"max":100,"dp":0,"req":"A6 12 48 01","decode":"b[5]*100/255","every_ms":1000},{"id":"misfires","name":"Misfire counter","module":"ECM","kind":"num","unit":"","min":0,"max":100,"dp":0,"warn_hi":1,"req":"A6 10 AD 01","decode":"256*b[5]+b[6]","every_ms":1000},{"id":"ac_pressure","name":"A/C pressure","module":"ECM","kind":"num","unit":"kPa","min":0,"max":3000,"dp":0,"req":"A6 10 01 01","decode":"b[5]*13.54-176","every_ms":500},{"id":"ac_comp","name":"A/C compressor","module":"ECM","kind":"bool","req":"A6 10 02 01","decode":"b[5] & 1","every_ms":1000},{"id":"gear","name":"Current gear","module":"TCM","kind":"text","calc":"from S1..S5 as bits 4..0: 00000 N, 00101 R, 11100 1, 00100 2, 00110 3, 00010 4, 01010 5, else ?"},{"id":"selector","name":"Gear selector","module":"TCM","kind":"text","req":"A5 01 01","decode":"['P','R','N','D'][b[5] & 3]","every_ms":250},{"id":"atf","name":"ATF temperature","module":"TCM","kind":"num","unit":"°C","min":0,"max":150,"dp":0,"warn_hi":110,"req":"A5 0C 01","decode":"int16(256*b[6]+b[7])","every_ms":1000},{"id":"gear_ratio","name":"Gear ratio","module":"TCM","kind":"num","unit":"","min":0,"max":4.5,"dp":3,"req":"A5 93 01","decode":"(256*b[4]+b[5]) == 0xFFFF ? 0 : (256*b[4]+b[5])*0.001","every_ms":250},{"id":"torque","name":"Engine torque","module":"TCM","kind":"num","unit":"Nm","min":-50,"max":400,"dp":0,"req":"A5 15 01","decode":"int16(256*b[6]+b[7])","every_ms":250},{"id":"torque_red","name":"Torque reduction","module":"TCM","kind":"num","unit":"Nm","min":0,"max":200,"dp":0,"calc":"comes in the same reply as torque: int16(256*b[4]+b[5])"},{"id":"slt","name":"SLT solenoid current","module":"TCM","kind":"num","unit":"mA","min":0,"max":1200,"dp":0,"req":"A5 B2 01","decode":"int16(256*b[4]+b[5])","every_ms":250},{"id":"sls","name":"SLS solenoid current","module":"TCM","kind":"num","unit":"mA","min":0,"max":1200,"dp":0,"req":"A5 B3 01","decode":"int16(256*b[4]+b[5])","every_ms":250},{"id":"slu","name":"SLU solenoid current","module":"TCM","kind":"num","unit":"mA","min":0,"max":1200,"dp":0,"req":"A5 B4 01","decode":"int16(256*b[4]+b[5])","every_ms":250},{"id":"s1","name":"S1 shift solenoid","module":"TCM","kind":"bool","req":"A5 06 01","decode":"b[4] != 0","every_ms":250},{"id":"s2","name":"S2 shift solenoid","module":"TCM","kind":"bool","req":"A5 07 01","decode":"b[4] != 0","every_ms":250},{"id":"s3","name":"S3 shift solenoid","module":"TCM","kind":"bool","req":"A5 20 01","decode":"b[4] != 0","every_ms":250},{"id":"s4","name":"S4 shift solenoid","module":"TCM","kind":"bool","req":"A5 21 01","decode":"b[4] != 0","every_ms":250},{"id":"s5","name":"S5 shift solenoid","module":"TCM","kind":"bool","req":"A5 22 01","decode":"b[4] != 0","every_ms":250},{"id":"speed","name":"Speed","module":"DEM","kind":"num","unit":"km/h","min":0,"max":200,"dp":0,"calc":"average of the 4 wheel speeds"},{"id":"wheel_fl","name":"Wheel speed, front left","module":"DEM","kind":"num","unit":"km/h","min":0,"max":200,"dp":1,"req":"A6 00 06 01","decode":"uint16(256*b[8]+b[9])*0.0156","every_ms":250,"note":"one reply carries all four wheels"},{"id":"wheel_fr","name":"Wheel speed, front right","module":"DEM","kind":"num","unit":"km/h","min":0,"max":200,"dp":1,"calc":"same reply as wheel_fl: uint16(256*b[6]+b[7])*0.0156"},{"id":"wheel_rl","name":"Wheel speed, rear left","module":"DEM","kind":"num","unit":"km/h","min":0,"max":200,"dp":1,"calc":"same reply as wheel_fl: uint16(256*b[12]+b[13])*0.0156"},{"id":"wheel_rr","name":"Wheel speed, rear right","module":"DEM","kind":"num","unit":"km/h","min":0,"max":200,"dp":1,"calc":"same reply as wheel_fl: uint16(256*b[10]+b[11])*0.0156"},{"id":"haldex_oil_temp","name":"Haldex oil temperature","module":"DEM","kind":"num","unit":"°C","min":-20,"max":120,"dp":0,"req":"A6 00 02 01","decode":"int8(b[5])","every_ms":1000},{"id":"haldex_oil_pressure","name":"Haldex oil pressure","module":"DEM","kind":"num","unit":"bar","min":0,"max":4,"dp":2,"req":"A6 00 03 01","decode":"b[5]*0.0164","every_ms":250,"note":"volvo-ddd shows no unit; bar is a guess to confirm in the car"},{"id":"haldex_pump","name":"Haldex pump current","module":"DEM","kind":"num","unit":"mA","min":0,"max":3000,"dp":0,"req":"A6 00 05 01","decode":"int16(256*b[5]+b[6])","every_ms":250},{"id":"haldex_solenoid","name":"Haldex solenoid current","module":"DEM","kind":"num","unit":"mA","min":0,"max":1500,"dp":0,"calc":"same reply as haldex_pump: int16(256*b[7]+b[8])"},{"id":"battery","name":"Battery voltage","module":"REM","kind":"num","unit":"V","min":10,"max":16,"dp":1,"req":"A6 D0 D4 01","decode":"b[5]/8","unavailable":"low-speed CAN only"},{"id":"cabin_temp","name":"Cabin temperature","module":"CCM","kind":"num","unit":"°C","min":-20,"max":60,"dp":1,"req":"A6 00 A1 01","decode":"(256*b[5]+b[6])*0.015625-100","unavailable":"low-speed CAN only"},{"id":"evap_temp","name":"Evaporator temperature","module":"CCM","kind":"num","unit":"°C","min":-20,"max":40,"dp":1,"req":"A6 00 01 01","decode":"(256*b[5]+b[6])*0.015625-100","unavailable":"low-speed CAN only"},{"id":"blower","name":"Cabin fan speed","module":"CCM","kind":"num","unit":"%","min":0,"max":100,"dp":0,"req":"A6 00 30 01","decode":"(256*b[5]+b[6])*0.015625","unavailable":"low-speed CAN only"},{"id":"can_rate","name":"CAN replies per second","module":"DONGLE","kind":"num","unit":"/s","min":0,"max":200,"dp":0,"calc":"counted by the firmware"}]}
+</script>
+<script>
+{
+const CAT = JSON.parse(document.getElementById('signals').textContent.replace('/*SIGNALS*/', '{"modules":{},"signals":[]}'));
+const SIG = {}; CAT.signals.forEach(s => SIG[s.id] = s);
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const STYLES = {num: ['gauge','bar','number','graph','list'], text: ['text','list'], bool: ['lamp','text','list']};
+const STYLE_NAME = {gauge:'Round gauge', bar:'Bar', number:'Number', graph:'Graph', text:'Big text', lamp:'Light', list:'List row'};
+const SIZE_NAME = {s:'Small', m:'Wide', l:'Large'};
+const KEY = 'xc70-dash-v1';
+
+/* ---------- units ---------- */
+const IMP = {'°C': ['°F', v => v*9/5+32], 'bar': ['psi', v => v*14.5038], 'kPa': ['psi', v => v*0.145038], 'km/h': ['mph', v => v*0.621371]};
+const imp = () => L.units === 'imperial';
+const unitOf = s => imp() && IMP[s.unit] ? IMP[s.unit][0] : (s.unit || '');
+const conv = (s, v) => imp() && IMP[s.unit] ? IMP[s.unit][1](v) : v;
+const back = (s, v) => { if (!(imp() && IMP[s.unit])) return v; const f = IMP[s.unit][1], o = f(0), k = f(1) - o; return (v - o) / k; };
+const dpOf = s => imp() && (s.unit === 'bar' || s.unit === 'kPa') ? 1 : (s.dp ?? 0);
+const fmt = (s, v) => conv(s, v).toFixed(dpOf(s)).replace(/^-(?=0(\.0+)?$)/, '').replace('-', '−');
+
+/* ---------- layout ---------- */
+const W = (s, t, z, x) => Object.assign({s, t, z}, x || {});
+const DEFAULT = {v: 1, units: 'metric', source: 'auto', host: '192.168.4.1', pages: [
+  {name: 'Drive', w: [W('gear','text','s'), W('speed','number','s'), W('rpm','gauge','l'), W('boost','gauge','s'), W('atf','gauge','s'),
+    W('coolant','bar','m'), W('haldex_oil_temp','number','s'), W('haldex_oil_pressure','number','s')]},
+  {name: 'Engine', w: [W('throttle','bar','m'), W('boost','graph','m'), W('maf','number','s'), W('iat','number','s'), W('stft','number','s'),
+    W('ltft_mid','number','s'), W('fuel_pressure','number','s'), W('ign','number','s'), W('vvt_in','number','s'), W('vvt_ex','number','s'),
+    W('tcv','bar','m'), W('fan','bar','m'), W('misfires','number','s'), W('baro','number','s')]},
+  {name: 'Gearbox', w: [W('gear','text','s'), W('selector','text','s'), W('atf','graph','m'), W('gear_ratio','number','s'), W('torque','number','s'),
+    W('slt','bar','m'), W('sls','bar','m'), W('slu','bar','m'), W('torque_red','number','s'),
+    W('s1','lamp','s'), W('s2','lamp','s'), W('s3','lamp','s'), W('s4','lamp','s'), W('s5','lamp','s')]},
+  {name: 'AWD', w: [W('speed','number','m'), W('wheel_fl','number','s'), W('wheel_fr','number','s'), W('wheel_rl','number','s'), W('wheel_rr','number','s'),
+    W('haldex_oil_temp','gauge','s'), W('haldex_oil_pressure','gauge','s'), W('haldex_pump','bar','m'), W('haldex_solenoid','bar','m')]},
+  {name: 'Diagnostics', w: ['misfires','stft','ltft_lo','ltft_mid','ltft_hi','coolant','atf','iat','haldex_oil_temp','ac_comp','ac_pressure','can_rate'].map(s => W(s,'list','m'))}
+]};
+let L;
+try { L = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+if (!L || !Array.isArray(L.pages)) L = JSON.parse(JSON.stringify(DEFAULT));
+let page = 0, editing = false;
+function save() { try { localStorage.setItem(KEY, JSON.stringify(L)); } catch (e) {} }
+
+/* ---------- live values ---------- */
+const VAL = {}, HIST = {}, HN = 240;
+function put(obj) { const now = Date.now(); for (const k in obj) if (SIG[k]) VAL[k] = {v: obj[k], t: now}; }
+setInterval(() => { for (const k in VAL) if (SIG[k].kind === 'num') { const h = HIST[k] || (HIST[k] = []); h.push(VAL[k].v); if (h.length > HN) h.shift(); } }, 250);
+const fresh = k => VAL[k] && Date.now() - VAL[k].t < 3000;
+
+/* ---------- simulation ---------- */
+const RATIO = [3.52, 2.04, 1.40, 1.00, 0.75], SOL = {N:'00000', R:'00101', 1:'11100', 2:'00100', 3:'00110', 4:'00010', 5:'01010'};
+const sim = {thr: 0, tgt: 0, hold: 0, spd: 0, rpm: 760, boost: -0.6, cool: 45, atf: 28, hot: 22, gear: 1, shift: 0, mis: 0, stft: 0, t: 0};
+const rnd = (a, b) => a + Math.random() * (b - a);
+function simTick() {
+  const s = sim; s.t++;
+  if (--s.hold <= 0) { const r = Math.random(); s.tgt = r < .18 ? 0 : r < .35 ? rnd(70, 100) : rnd(15, 45); s.hold = rnd(30, 90) | 0; }
+  s.thr += (s.tgt - s.thr) * .15;
+  s.spd = Math.max(0, s.spd + s.thr * .006 - .05 - s.spd * .0012 - (s.thr < 3 ? .25 : 0)); if (s.spd > 150) s.spd = 150;
+  const g = s.spd < 16 ? 1 : s.spd < 36 ? 2 : s.spd < 60 ? 3 : s.spd < 88 ? 4 : 5;
+  if (g !== s.gear) { s.gear = g; s.shift = 4; }
+  if (s.shift > 0) s.shift--;
+  const want = s.spd < 2 ? 760 + s.thr * 4 : s.spd / 3.6 / 2.08 * 60 * RATIO[s.gear - 1] * 3.0;
+  s.rpm += (Math.max(760, want) - s.rpm) * .3;
+  s.boost += ((s.thr < 30 ? -0.62 + s.thr / 100 : Math.min(.85, (s.thr - 30) / 70 * .95) * Math.min(1, s.rpm / 2500)) - s.boost) * .2;
+  s.cool += (90 - s.cool) * .004 + rnd(-.03, .03);
+  s.atf += ((65 + s.thr * .25) - s.atf) * .0025;
+  s.hot += ((40 + s.spd * .1) - s.hot) * .002;
+  s.stft += rnd(-.4, .4) - s.stft * .05;
+  const moving = s.spd > .5, gear = moving || s.thr > 5 ? String(s.gear) : 'N', bits = SOL[gear];
+  const torque = s.thr < 3 ? -15 : s.thr * 3.1 * Math.min(1, s.rpm / 2200);
+  const w = () => s.spd * rnd(.995, 1.005), baro = 101.3;
+  put({
+    rpm: s.rpm, boost: s.boost, boost_abs: baro + s.boost * 100, baro, coolant: s.cool, iat: 22 + Math.max(0, s.boost) * 18 + Math.sin(s.t / 90) * 2,
+    throttle: s.thr, maf: s.rpm * (s.boost + 1.05) * .03 + 8, stft: s.stft, ltft_lo: .8, ltft_mid: 2.4, ltft_hi: -1.1,
+    fuel_pressure: 300 + Math.max(0, s.boost) * 100 + rnd(-3, 3), fuel_pump: 28 + s.thr * .55, tcv: s.thr > 35 ? 18 + s.thr * .55 : 0,
+    ign: 8 + (1 - s.thr / 100) * 22 + rnd(-.5, .5), vvt_in: Math.min(35, s.rpm / 120), vvt_ex: Math.min(12, s.rpm / 500),
+    fan: s.cool > 95 ? 40 : 0, misfires: s.mis, ac_pressure: 1150 + rnd(-40, 40), ac_comp: true,
+    gear: gear, selector: 'D', atf: s.atf, gear_ratio: moving ? RATIO[s.gear - 1] : 0, torque, torque_red: s.shift ? 40 : 0,
+    slt: 280 + s.thr * 6 + rnd(-10, 10), sls: s.shift ? 900 : 120, slu: moving && s.gear > 2 && s.thr < 60 ? 780 : 60,
+    s1: bits[0] === '1', s2: bits[1] === '1', s3: bits[2] === '1', s4: bits[3] === '1', s5: bits[4] === '1',
+    wheel_fl: w(), wheel_fr: w(), wheel_rl: w(), wheel_rr: w(), speed: s.spd,
+    haldex_oil_temp: s.hot, haldex_oil_pressure: s.thr > 60 && s.spd < 40 ? 2.6 : .3 + s.thr * .01, haldex_pump: moving ? 900 : 0,
+    haldex_solenoid: s.thr > 60 ? 650 : 150, can_rate: 84 + rnd(-6, 6)
+  });
+}
+
+/* ---------- data source ---------- */
+let ws = null, simTimer = null, mode = '';
+function setStat(c, t) { const e = $('stat'); e.className = 'stat ' + c; e.lastElementChild.textContent = t; }
+function useSim() { if (ws) { ws.onclose = null; ws.close(); ws = null; } if (!simTimer) simTimer = setInterval(simTick, 100); mode = 'sim'; setStat('', 'SIMULATED'); }
+function useLive(host) {
+  clearInterval(simTimer); simTimer = null; mode = 'live'; setStat('off', 'CONNECTING');
+  try { ws = new WebSocket('ws://' + host + '/ws'); } catch (e) { setStat('off', 'NO DONGLE'); setTimeout(() => mode === 'live' && useLive(host), 3000); return; }
+  ws.onopen = () => setStat('live', 'LIVE');
+  ws.onmessage = e => { try { const m = JSON.parse(e.data); if (m && m.v) put(m.v); } catch (x) {} };
+  ws.onclose = () => { setStat('off', 'NO DONGLE'); ws = null; setTimeout(() => mode === 'live' && useLive(host), 3000); };
+}
+function startSource() {
+  const onDongle = location.protocol === 'http:' && /^(192\.168\.|10\.|172\.|[a-z0-9-]+\.local$)/i.test(location.hostname);
+  if (L.source === 'live') useLive(L.host || '192.168.4.1');
+  else if (L.source === 'auto' && onDongle) useLive(location.host);
+  else useSim();
+}
+
+/* ---------- widgets ---------- */
+const A0 = -125, A1 = 125, CX = 60, CY = 60, R = 46;
+const pt = (a, r) => [CX + r * Math.sin(a * Math.PI / 180), CY - r * Math.cos(a * Math.PI / 180)];
+const arc = (a, b, r) => { const p = pt(a, r), q = pt(b, r); return `M${p[0].toFixed(2)} ${p[1].toFixed(2)}A${r} ${r} 0 ${b - a > 180 ? 1 : 0} 1 ${q[0].toFixed(2)} ${q[1].toFixed(2)}`; };
+const rangeOf = (w, s) => [w.min ?? s.min ?? 0, w.max ?? s.max ?? 100];
+const hiOf = (w, s) => 'hi' in w ? w.hi : s.warn_hi;
+const loOf = (w, s) => 'lo' in w ? w.lo : s.warn_lo;
+const frac = (v, lo, hi) => Math.max(0, Math.min(1, (v - lo) / ((hi - lo) || 1)));
+const labelOf = (w, s) => w.l || s.name;
+
+function body(w, s) {
+  const lb = `<div class="lb">${esc(labelOf(w, s))}</div>`, u = esc(unitOf(s));
+  const [lo, hi] = rangeOf(w, s), wh = hiOf(w, s);
+  switch (w.t) {
+    case 'gauge': {
+      let ticks = '';
+      for (let i = 0; i <= 10; i++) { const a = A0 + (A1 - A0) * i / 10, p = pt(a, R - 9), q = pt(a, R - (i % 5 ? 12 : 15)); ticks += `M${p[0].toFixed(1)} ${p[1].toFixed(1)}L${q[0].toFixed(1)} ${q[1].toFixed(1)}`; }
+      const red = wh != null && wh < hi ? `<path d="${arc(A0 + (A1 - A0) * frac(wh, lo, hi), A1, R + 5)}" stroke="#ff5a3c" stroke-width="3" fill="none"/>` : '';
+      return lb + `<svg viewBox="0 0 120 110" preserveAspectRatio="xMidYMid meet">
+        <path d="${arc(A0, A1, R)}" stroke="#352e26" stroke-width="8" fill="none" stroke-linecap="round"/>${red}
+        <path class="fg" d="${arc(A0, A1, R)}" pathLength="100" stroke="#ffa94d" stroke-width="8" fill="none" stroke-linecap="round" stroke-dasharray="0 100"/>
+        <path d="${ticks}" stroke="#a89a86" stroke-width="1.2"/>
+        <line class="nd" x1="${CX}" y1="${CY}" x2="${CX}" y2="${CY - R + 14}" stroke="#f3e9dc" stroke-width="2.5" stroke-linecap="round" transform="rotate(${A0} ${CX} ${CY})"/>
+        <circle cx="${CX}" cy="${CY}" r="4" fill="#f3e9dc"/>
+        <text class="gv" x="${CX}" y="97" text-anchor="middle" font-size="18">—</text>
+        <text x="${CX}" y="108" text-anchor="middle" font-size="9" fill="#a89a86">${u}</text></svg>`;
+    }
+    case 'bar': {
+      const mk = wh != null && wh < hi ? `<u style="left:${(frac(wh, lo, hi) * 100).toFixed(1)}%"></u>` : '';
+      return `<div class="row">${lb}</div><div class="vl">—</div><div class="trk"><b style="width:0"></b>${mk}</div>
+        <div class="rng"><span>${esc(fmt(s, lo))}</span><span>${esc(fmt(s, hi))} ${u}</span></div>`;
+    }
+    case 'graph': return `<div class="row">${lb}<div class="vl">—</div></div><canvas></canvas>`;
+    case 'lamp': return lb + `<div class="lamp"></div><div class="vl">—</div>`;
+    default: return lb + `<div class="vl">—</div>`;
+  }
+}
+
+let cells = [];
+function render() {
+  if (page >= L.pages.length) page = L.pages.length - 1;
+  $('tabs').innerHTML = L.pages.map((p, i) => `<button data-i="${i}" class="${i === page ? 'on' : ''}">${esc(p.name)}</button>`).join('')
+    + (editing ? '<button class="add" data-add="1" aria-label="Add page">+ Page</button>' : '');
+  const pg = L.pages[page], g = $('grid');
+  g.classList.toggle('editing', editing);
+  g.classList.toggle('list-only', pg.w.length > 0 && pg.w.every(w => w.t === 'list'));
+  g.innerHTML = pg.w.map((w, i) => {
+    const s = SIG[w.s] || {name: w.s + ' (unknown)', kind: 'num'};
+    return `<div class="w t-${w.t} z-${w.t === 'list' ? 'm' : w.z}${s.unavailable ? ' na' : ''}" data-i="${i}">${body(w, s)}
+      <div class="ed"><button class="cfg" data-cfg="${i}" aria-label="Change ${esc(labelOf(w, s))}"></button>
+      <button data-mv="${i}" data-d="-1" aria-label="Move earlier">◀</button><button data-mv="${i}" data-d="1" aria-label="Move later">▶</button></div></div>`;
+  }).join('') + '<button class="addw" id="addw">+ Add value</button>';
+  cells = [...g.querySelectorAll('.w')].map(el => {
+    const w = pg.w[+el.dataset.i];
+    return {w, s: SIG[w.s], el, vl: el.querySelector('.vl,.gv'), fg: el.querySelector('.fg'), nd: el.querySelector('.nd'), bar: el.querySelector('.trk b'), cv: el.querySelector('canvas')};
+  });
+  update();
+}
+
+function drawGraph(c) {
+  const cv = c.cv, r = cv.getBoundingClientRect(), d = devicePixelRatio || 1, W = Math.round(r.width * d), H = Math.round(r.height * d);
+  if (!W || !H) return;
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  const x = cv.getContext('2d'), h = (HIST[c.w.s] || []).map(v => conv(c.s, v));
+  x.clearRect(0, 0, W, H);
+  if (h.length < 2) return;
+  let lo = Math.min(...h), hi = Math.max(...h); const pad = (hi - lo) * .15 || 1; lo -= pad; hi += pad;
+  const Y = v => H - (v - lo) / (hi - lo) * H, wh = hiOf(c.w, c.s);
+  if (wh != null) { const y = Y(conv(c.s, wh)); if (y > 0 && y < H) { x.strokeStyle = '#ff5a3c'; x.setLineDash([4 * d, 4 * d]); x.lineWidth = d; x.beginPath(); x.moveTo(0, y); x.lineTo(W, y); x.stroke(); x.setLineDash([]); } }
+  x.beginPath(); h.forEach((v, i) => { const px = W - (h.length - 1 - i) * W / (HN - 1); i ? x.lineTo(px, Y(v)) : x.moveTo(px, Y(v)); });
+  x.strokeStyle = '#ffa94d'; x.lineWidth = 2 * d; x.lineJoin = 'round'; x.stroke();
+  x.lineTo(W, H); x.lineTo(W - (h.length - 1) * W / (HN - 1), H); x.closePath(); x.fillStyle = 'rgba(255,169,77,.12)'; x.fill();
+  x.fillStyle = '#a89a86'; x.font = `${10 * d}px ui-monospace,monospace`; x.fillText((hi - pad).toFixed(dpOf(c.s)), 2 * d, 11 * d); x.fillText((lo + pad).toFixed(dpOf(c.s)), 2 * d, H - 3 * d);
+}
+
+function update() {
+  for (const c of cells) {
+    const {w, s, el} = c;
+    if (!s) continue;
+    if (s.unavailable) { if (c.vl) c.vl.textContent = 'needs low-speed CAN'; continue; }
+    const ok = fresh(w.s), v = ok ? VAL[w.s].v : null;
+    el.classList.toggle('stale', !ok);
+    if (s.kind === 'num') {
+      const u = unitOf(s), txt = ok ? fmt(s, v) : '—', [lo, hi] = rangeOf(w, s), f = ok ? frac(v, lo, hi) : 0;
+      const wh = hiOf(w, s), wl = loOf(w, s);
+      el.classList.toggle('hot', ok && ((wh != null && v >= wh) || (wl != null && v <= wl)));
+      if (w.t === 'gauge') { c.vl.textContent = txt; c.fg.setAttribute('stroke-dasharray', `${(f * 100).toFixed(2)} 100`); c.nd.setAttribute('transform', `rotate(${(A0 + (A1 - A0) * f).toFixed(1)} ${CX} ${CY})`); }
+      else { c.vl.innerHTML = esc(txt) + (u && ok ? `<small>${esc(u)}</small>` : ''); }
+      if (c.bar) c.bar.style.width = (f * 100).toFixed(1) + '%';
+      if (c.cv) drawGraph(c);
+    } else if (s.kind === 'bool') {
+      el.classList.toggle('on', ok && !!v);
+      c.vl.textContent = ok ? (v ? 'ON' : 'off') : '—';
+    } else c.vl.textContent = ok ? String(v) : '—';
+  }
+}
+setInterval(update, 150);
+
+/* ---------- sheets ---------- */
+const scrim = $('scrim'), sheet = $('sheet');
+let onClose = null;
+function open(html, bind, closeFn) { sheet.innerHTML = html; scrim.classList.add('on'); onClose = closeFn || null; bind(sheet); const f = sheet.querySelector('select,input,button'); f && f.focus({preventScroll: true}); }
+function close() { scrim.classList.remove('on'); sheet.innerHTML = ''; const f = onClose; onClose = null; f && f(); }
+scrim.addEventListener('click', e => { if (e.target === scrim) close(); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && scrim.classList.contains('on')) close(); });
+const seg = (name, opts, cur) => `<div class="seg" data-seg="${name}">${opts.map(([k, t]) => `<button type="button" data-v="${k}" class="${k === cur ? 'on' : ''}">${esc(t)}</button>`).join('')}</div>`;
+function segs(root, fn) { root.querySelectorAll('.seg').forEach(sg => sg.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; sg.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); fn(sg.dataset.seg, b.dataset.v); })); }
+
+function signalOptions(cur) {
+  return Object.entries(CAT.modules).map(([m, mod]) => {
+    const list = CAT.signals.filter(s => s.module === m);
+    return list.length ? `<optgroup label="${esc(mod.name)}">${list.map(s => `<option value="${s.id}"${s.id === cur ? ' selected' : ''}>${esc(s.name)}${s.unavailable ? ' (needs low-speed CAN)' : ''}</option>`).join('')}</optgroup>` : '';
+  }).join('');
+}
+
+function editWidget(i, isNew) {
+  const pg = L.pages[page], w = pg.w[i];
+  const num = v => v == null || v === '' ? '' : +conv(SIG[w.s], v).toFixed(4);
+  const draw = () => {
+    const s = SIG[w.s], st = STYLES[s.kind];
+    if (!st.includes(w.t)) w.t = st[0];
+    const [lo, hi] = [s.min ?? 0, s.max ?? 100];
+    open(`<h3>${isNew ? 'Add a value' : 'Change this tile'}</h3>
+      <div class="fld"><label for="fS">Value</label><select id="fS">${signalOptions(w.s)}</select>
+        ${s.unavailable ? `<p class="note">This one is on the low-speed CAN bus, which the dongle doesn't connect to, so it will stay blank.</p>` : s.note ? `<p class="note">${esc(s.note)}</p>` : ''}</div>
+      <div class="fld"><span class="lt">Show as</span>${seg('t', st.map(k => [k, STYLE_NAME[k]]), w.t)}</div>
+      ${w.t === 'list' ? '' : `<div class="fld"><span class="lt">Size</span>${seg('z', Object.entries(SIZE_NAME), w.z)}</div>`}
+      <div class="fld"><label for="fL">Label</label><input id="fL" value="${esc(w.l || '')}" placeholder="${esc(s.name)}"></div>
+      ${s.kind === 'num' ? `<div class="two">
+        <div class="fld"><label for="fMin">Scale from (${esc(unitOf(s))})</label><input id="fMin" inputmode="decimal" value="${num(w.min)}" placeholder="${num(lo)}"></div>
+        <div class="fld"><label for="fMax">Scale to</label><input id="fMax" inputmode="decimal" value="${num(w.max)}" placeholder="${num(hi)}"></div>
+        <div class="fld"><label for="fHi">Warn above</label><input id="fHi" inputmode="decimal" value="${num(hiOf(w, s))}" placeholder="off"></div>
+        <div class="fld"><label for="fLo">Warn below</label><input id="fLo" inputmode="decimal" value="${num(loOf(w, s))}" placeholder="off"></div></div>
+        <p class="note" style="margin:-6px 0 12px">The tile turns red past a warning. Leave a box empty for no warning.</p>` : ''}
+      <div class="acts"><button type="button" class="dng" id="fDel">Remove</button><button type="button" class="pri" id="fOk">Done</button></div>`,
+    r => {
+      r.querySelector('#fS').onchange = e => { const keep = {t: w.t, z: w.z}; for (const k of Object.keys(w)) delete w[k]; Object.assign(w, {s: e.target.value}, keep); draw(); render(); save(); };
+      segs(r, (k, v) => { w[k] = v; if (k === 't') { draw(); } render(); save(); });
+      r.querySelector('#fL').oninput = e => { w.l = e.target.value.trim() || undefined; render(); save(); };
+      const n = (id, key, warn) => { const el = r.querySelector(id); if (!el) return; el.onchange = () => {
+        const t = el.value.trim().replace(',', '.').replace('−', '-');
+        if (t === '') { if (warn) w[key] = null; else delete w[key]; }
+        else if (isFinite(+t)) w[key] = back(s, +t);
+        render(); save(); }; };
+      n('#fMin', 'min'); n('#fMax', 'max'); n('#fHi', 'hi', 1); n('#fLo', 'lo', 1);
+      r.querySelector('#fDel').onclick = () => { pg.w.splice(pg.w.indexOf(w), 1); save(); close(); render(); };
+      r.querySelector('#fOk').onclick = () => { r.querySelectorAll('input').forEach(x => x.onchange && x.onchange()); close(); };
+    });
+  };
+  draw();
+}
+
+function editPage() {
+  const pg = L.pages[page];
+  open(`<h3>Page</h3>
+    <div class="fld"><label for="pN">Name</label><input id="pN" value="${esc(pg.name)}"></div>
+    <div class="fld"><span class="lt">Move</span>${seg('mv', [['-1', '◀ Earlier'], ['1', 'Later ▶']], '')}</div>
+    <div class="acts"><button type="button" class="dng" id="pDel"${L.pages.length < 2 ? ' disabled' : ''}>Delete page</button><button type="button" class="pri" id="pOk">Done</button></div>`,
+  r => {
+    r.querySelector('#pN').oninput = e => { pg.name = e.target.value.trim() || 'Page'; save(); render(); };
+    segs(r, (k, v) => { const j = page + +v; if (j < 0 || j >= L.pages.length) return; L.pages.splice(page, 1); L.pages.splice(j, 0, pg); page = j; save(); render(); });
+    r.querySelector('#pDel').onclick = () => { L.pages.splice(page, 1); page = Math.max(0, page - 1); save(); close(); render(); };
+    r.querySelector('#pOk').onclick = close;
+  });
+}
+
+function settings() {
+  open(`<h3>Settings</h3>
+    <div class="fld"><span class="lt">Units</span>${seg('units', [['metric', 'Metric (°C, bar, km/h)'], ['imperial', 'Imperial (°F, psi, mph)']], L.units)}</div>
+    <div class="fld"><span class="lt">Data</span>${seg('source', [['auto', 'Automatic'], ['live', 'Dongle'], ['sim', 'Simulated']], L.source)}
+      <p class="note">Automatic uses the dongle when this page comes from it, and simulated values anywhere else.</p></div>
+    <div class="fld"><label for="sH">Dongle address</label><input id="sH" value="${esc(L.host || '192.168.4.1')}" inputmode="url" autocapitalize="off" spellcheck="false"></div>
+    <div class="fld"><label for="sJ">Layout (copy it to another phone or the head unit, or paste one in)</label><textarea id="sJ" spellcheck="false"></textarea>
+      <div class="acts"><button type="button" id="sCopy">Copy</button><button type="button" id="sImp">Use pasted layout</button></div><p class="note" id="sMsg"></p></div>
+    <div class="acts"><button type="button" class="dng" id="sReset">Reset to default layout</button><button type="button" class="pri" id="sOk">Done</button></div>`,
+  r => {
+    const ta = r.querySelector('#sJ'), msg = r.querySelector('#sMsg');
+    const dump = () => ta.value = JSON.stringify({v: 1, units: L.units, pages: L.pages});
+    dump();
+    segs(r, (k, v) => { L[k] = v; save(); if (k === 'source') startSource(); render(); });
+    r.querySelector('#sH').onchange = e => { L.host = e.target.value.trim() || '192.168.4.1'; save(); if (L.source === 'live') useLive(L.host); };
+    r.querySelector('#sCopy').onclick = async () => { dump(); try { await navigator.clipboard.writeText(ta.value); msg.textContent = 'Copied.'; } catch (e) { ta.select(); msg.textContent = 'Select the text above and copy it.'; } };
+    r.querySelector('#sImp').onclick = () => { try { const j = JSON.parse(ta.value); if (!Array.isArray(j.pages) || !j.pages.every(p => p && Array.isArray(p.w))) throw 0;
+      L.pages = j.pages.map(p => ({name: String(p.name || 'Page'), w: p.w.filter(w => w && SIG[w.s] && STYLES[SIG[w.s].kind].includes(w.t)).map(w => ({...w, z: SIZE_NAME[w.z] ? w.z : 's'}))}));
+      if (j.units === 'imperial' || j.units === 'metric') L.units = j.units; page = 0; save(); render(); msg.textContent = 'Layout loaded.'; } catch (e) { msg.textContent = 'That is not a layout from this app.'; } };
+    r.querySelector('#sReset').onclick = () => { const k = {units: L.units, source: L.source, host: L.host}; L = JSON.parse(JSON.stringify(DEFAULT)); Object.assign(L, k); page = 0; save(); render(); dump(); msg.textContent = 'Back to the default pages.'; };
+    r.querySelector('#sOk').onclick = close;
+  });
+}
+
+/* ---------- events ---------- */
+$('bEdit').onclick = () => { editing = !editing; $('bEdit').classList.toggle('on', editing); render(); };
+$('bSet').onclick = settings;
+$('tabs').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.add) { L.pages.push({name: 'New page', w: []}); page = L.pages.length - 1; save(); render(); editPage(); return; }
+  const i = +b.dataset.i;
+  if (editing && i === page) { editPage(); return; }
+  page = i; render(); try { localStorage.setItem(KEY + '-page', page); } catch (x) {}
+});
+$('grid').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const pg = L.pages[page];
+  if (b.id === 'addw') { pg.w.push(W('rpm', 'number', 's')); save(); render(); editWidget(pg.w.length - 1, true); return; }
+  if (b.dataset.cfg) { editWidget(+b.dataset.cfg); return; }
+  if (b.dataset.mv) { const i = +b.dataset.mv, j = i + +b.dataset.d; if (j < 0 || j >= pg.w.length) return; [pg.w[i], pg.w[j]] = [pg.w[j], pg.w[i]]; save(); render(); }
+});
+new ResizeObserver(() => cells.forEach(c => c.cv && drawGraph(c))).observe($('grid'));
+
+try { page = Math.min(+localStorage.getItem(KEY + '-page') || 0, L.pages.length - 1); } catch (e) {}
+if (/^#p\d+$/.test(location.hash)) page = Math.min(+location.hash.slice(2), L.pages.length - 1);
+startSource();
+render();
+}
+</script>
+</body>
+</html>

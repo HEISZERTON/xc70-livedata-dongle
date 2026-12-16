@@ -10,19 +10,30 @@ A small dongle that reads live data from the car's high-speed CAN bus, either pl
 
 ## The app
 
-The ESP32 runs its own Wi-Fi hotspot and serves a live gauge dashboard, so "the app" is just your phone's browser pointed at the dongle: no account, no cloud, nothing stored. It polls the Volvo modules the same way a factory tester does and turns the replies into numbers.
+The ESP32 runs its own Wi-Fi hotspot and serves a live dashboard, so "the app" is just your phone's browser pointed at the dongle: no account, no cloud. It polls the Volvo modules the same way a factory tester does and turns the replies into numbers.
 
-| Driving | Diagnostics |
-|---|---|
-| <img src="images/app_drive.png" width="260" alt="Driving tab: ATF temperature, boost, RPM, coolant, speed"> | <img src="images/app_diag.png" width="260" alt="Diagnostics tab: fault codes, battery, intake air, Haldex, ATF, fuel trim, CAN bus"> |
+| Drive page | Gearbox page | Customizing a tile |
+|---|---|---|
+| <img src="images/app_drive.png" width="240" alt="Drive page: current gear, speed, RPM gauge, boost and ATF gauges, coolant bar"> | <img src="images/app_gearbox.png" width="240" alt="Gearbox page: gear, selector, ATF graph, gear ratio, torque, solenoid currents"> | <img src="images/app_customize.png" width="240" alt="Tile settings: value, style, size, label, scale and warning limits"> |
 
-**Driving:** ATF (transmission) temperature, boost, RPM, coolant and speed. **Diagnostics:** fault-code count, battery voltage, intake air temperature, Haldex AWD status, ATF temperature, short-term fuel trim and CAN bus health.
+**Customizable.** Tap the pencil to edit. Every tile can show any value as a round gauge, bar, big number, graph or list row, in three sizes, with your own label, scale and warning limits (the tile turns red past them). Add, remove and reorder tiles, and add, rename, reorder or delete pages. The layout is saved on the phone, and Settings can copy it as text to move it to another phone or the head unit. Metric or imperial units.
 
-These screenshots come from `app/dashboard_mockup.html`, a design mock-up with simulated values.
+**What it shows.** Every value [vtl/volvo-ddd](https://github.com/vtl/volvo-ddd) reads on the high-speed CAN bus, about 45 in all:
+
+- **Engine (ECM):** RPM, boost, absolute boost and ambient pressure, coolant and intake air temperature, throttle, mass air flow, short- and long-term fuel trims, fuel rail pressure, fuel pump duty, turbo control valve duty, ignition timing, inlet and exhaust VVT angles, engine fan duty, misfire counter, A/C pressure and compressor.
+- **Gearbox (TCM, AW55):** current gear, gear selector (P R N D), ATF temperature, gear ratio, engine torque and torque reduction, SLT/SLS/SLU solenoid currents, S1 to S5 shift solenoids.
+- **Haldex AWD (DEM):** all four wheel speeds (and speed from their average), Haldex oil temperature and pressure, pump and solenoid currents.
+
+The "oil temperature" and "oil pressure" volvo-ddd reads are the **Haldex unit's** oil, not the engine's. Battery voltage and the climate values (cabin, evaporator, fan speed) are on the low-speed CAN bus, which this dongle doesn't connect to, so they show as unavailable.
+
+The default pages are Drive, Engine, Gearbox, AWD and Diagnostics. Open `app/dashboard.html` in any browser to try it: away from the dongle it runs on simulated values.
+
+**One data feed for every screen.** The dongle sends decoded values as JSON over a WebSocket (`ws://192.168.4.1/ws`), keyed by the ids in `app/signals.json`. The phone dashboard and a future head-unit app read the same feed. See [`app/FEED.md`](app/FEED.md).
 
 ## Software status
 
-- **Stage 1 (now):** ESP32 firmware that reads ATF temperature, boost, coolant, RPM and Haldex data over HS-CAN (TWAI on GPIO21/22, 500 kbps) and serves the dashboard above over Wi-Fi. *Not written yet.* It will be added here once it's working in the car.
+- **Dashboard:** done, running on simulated data (`app/dashboard.html`).
+- **ESP32 firmware:** *not written yet.* It will read the signals in `app/signals.json` over HS-CAN (TWAI on GPIO21/22, 500 kbps), serve the dashboard and stream the feed described in `app/FEED.md`.
 
 ## Roadmap
 
@@ -31,7 +42,7 @@ These screenshots come from `app/dashboard_mockup.html`, a design mock-up with s
 
 ## Credits
 
-The Volvo CAN request bytes and module decoding this project relies on (ATF temperature, boost, Haldex and the rest on the B5254T2 / AW55 drivetrain) were worked out by **[vtl/volvo-ddd](https://github.com/vtl/volvo-ddd)** ("VOLVO Driver Distraction Display"). Huge thanks to its author for figuring them out. That project is GPL-3.0; any firmware here that reuses its code or tables keeps that licence.
+The Volvo CAN request bytes and module decoding this project relies on (every signal in `app/signals.json`, on the B5254T2 / AW55 drivetrain) were worked out by **[vtl/volvo-ddd](https://github.com/vtl/volvo-ddd)** ("VOLVO Driver Distraction Display"). Huge thanks to its author for figuring them out. That project is GPL-3.0; `app/signals.json` is derived from its tables and is GPL-3.0 too, as will be any firmware here that reuses its code or tables.
 
 ## Repository layout
 
@@ -43,7 +54,10 @@ The Volvo CAN request bytes and module decoding this project relies on (ATF temp
 | `stl/` | Ready-to-print STLs: `enclosure_box`, `enclosure_lid`, `enclosure_shelf`, `enclosure_fit_test` |
 | `wiring/wiring.svg`, `wiring/wiring.png` | Wiring schematic |
 | `wiring/svgsch.py` | Python script that draws the schematic (`python wiring/svgsch.py`, needs `cairosvg` for the PNG) |
-| `app/dashboard_mockup.html` | Design mock-up of the phone dashboard (open it in a browser; add `#diag` for the Diagnostics tab) |
+| `app/dashboard.html` | The customizable phone dashboard the ESP32 will serve (one self-contained file; runs on simulated data away from the dongle) |
+| `app/signals.json` | Every signal: id, name, unit, range, and its CAN request and decoding (derived from volvo-ddd, GPL-3.0) |
+| `app/FEED.md` | The live data feed format shared by the phone and a future head-unit app |
+| `app/embed_signals.py` | Copies `signals.json` into `dashboard.html` after you change it |
 | `images/` | Enclosure and app previews |
 
 ## Hardware
