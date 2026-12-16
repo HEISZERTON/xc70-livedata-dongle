@@ -2,7 +2,9 @@
 
 A small plug-in dongle that reads live data from the car's high-speed CAN bus through the OBD2 port. An ESP32 talks to the bus through an SN65HVD230 transceiver, powered from the port's always-on 12 V through a 5 V buck converter. Everything sits in a 3D-printed enclosure (about 69 x 46 x 25 mm) with the OBD2 plug sticking out 24 mm from one end.
 
-![Enclosure, open](images/preview_open.png)
+| Top view (see-through) | Exploded view |
+|---|---|
+| ![Top view](images/top_view.png) | ![Exploded view](images/exploded_view.png) |
 
 ## Credits
 
