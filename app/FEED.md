@@ -62,6 +62,26 @@ Not available on this build:
 
 A few units are best guesses because volvo-ddd doesn't print them (mass air flow, Haldex oil pressure, turbo control valve duty, idle fuel trim); each is marked with a `note` in `signals.json` and should be checked against a known value in the car.
 
+## Polling plan (for the firmware)
+
+The car only answers one request at a time per module, and each request and reply takes roughly 5 to 20 ms (volvo-ddd's request/response polling). Asking for all ~45 values in a flat round-robin would refresh each one only about once a second, which is too slow for boost and RPM. So the firmware polls by priority, using `priority` and `every_ms` in `signals.json`:
+
+| Priority | Values | How often | Lag to expect |
+|---|---|---|---|
+| `fast` | boost, RPM, throttle, gear (the 5 shift solenoids), wheel speeds (and so speed) | every 75 to 100 ms each | about 0.1 s |
+| `normal` | fuel pressure and pump, timing, VVT, MAF, short-term trim, torque, gear ratio, solenoid currents, Haldex pressure and currents, selector | every 250 to 500 ms | under 0.5 s |
+| `slow` | temperatures (coolant, intake air, ATF, Haldex oil), long-term trims, ambient pressure, misfires, fan, A/C | every 1 to 2 s | 1 to 2 s |
+
+How to schedule it:
+
+- Keep a "next due" time for each signal. Each time the bus is free, send the most overdue `fast` signal first, then `normal`, then `slow`.
+- Wait for each reply (or a timeout of about 50 ms) before sending the next request to the same module. Different modules (ECM, TCM, DEM) can be in flight at the same time.
+- Values that come in the same reply (all four wheel speeds, torque and torque reduction, Haldex pump and solenoid current) cost one request.
+- Computed values (boost, gear, speed) are recalculated as soon as any of their inputs arrive.
+- Push a WebSocket message about every 100 ms with whatever changed since the last one.
+
+If the fast values still lag in the car, the first thing to try is dropping some `normal` values to `slow`.
+
 ## Changing the signal list
 
 1. Edit `app/signals.json`.
