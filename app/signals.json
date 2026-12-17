@@ -370,7 +370,7 @@
       "req": "A5 01 01",
       "decode": "['P','R','N','D'][b[5] & 3]",
       "every_ms": 250,
-      "priority": "fast"
+      "priority": "normal"
     },
     {
       "id": "atf",
