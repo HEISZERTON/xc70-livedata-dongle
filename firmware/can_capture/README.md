@@ -24,7 +24,7 @@ The dongle runs `can_capture.ino` for this: it only **listens**. In listen-only 
 
 ## 3. Record
 
-Car parked, handbrake on, **ignition on (position II), engine off**. Keep hands and cables away from the fan.
+Car parked, handbrake on, **ignition on (position II), engine off** for the first run. Keep hands and cables away from the fan.
 
 1. Start the logger **before VIDA connects to the car**, because VIDA may unlock the ECM while connecting and we need that part too:
    ```
@@ -40,7 +40,8 @@ Car parked, handbrake on, **ignition on (position II), engine off**. Keep hands 
    - `fan stop` when you stop it in VIDA
    - if VIDA offers other speeds, do one more run: `fan start 100%` … `fan stop`
    - `exit activation` when you leave the test
-5. Wait about 10 seconds, then press **Ctrl+C**. The logger prints the file name: `can_capture_<date>_<time>.log`.
+5. **Then do it once more with the engine idling** (type `engine running` first). The goal is a fan that can stay on while driving, so we need to know whether the ECM accepts the activation with the engine running, and how long it holds it before giving control back. If VIDA refuses with the engine running, mark `refused` and note VIDA's message.
+6. Wait about 10 seconds, then press **Ctrl+C**. The logger prints the file name: `can_capture_<date>_<time>.log`.
 
 If the log shows no frames while VIDA is talking to the car, type `all` (logs every frame on the bus, much bigger) and repeat the fan steps.
 
