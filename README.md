@@ -57,6 +57,8 @@ The Volvo CAN request bytes and module decoding this project relies on (every si
 | `app/dashboard.html` | The customizable phone dashboard the ESP32 will serve (one self-contained file; runs on simulated data away from the dongle) |
 | `app/signals.json` | Every signal: id, name, unit, range, and its CAN request and decoding (derived from volvo-ddd, GPL-3.0) |
 | `app/FEED.md` | The live data feed format shared by the phone and a future head-unit app |
+| `firmware/can_capture/` | Listen-only CAN logger for the ESP32, and how to record VIDA's cooling fan test with it |
+| `tools/capture.py` | Saves the logger's output to a file on the laptop, with your notes marked in it |
 | `app/embed_signals.py` | Copies `signals.json` into `dashboard.html` after you change it |
 | `images/` | Enclosure and app previews |
 
