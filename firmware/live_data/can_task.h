@@ -383,7 +383,8 @@ struct Can {
     }
     Log::say("test: D21 climbs back in %lu us, D22 follows D21 %d/20, D21 follows D22 %d/20, D21 can go low: %s, D22 can go low: %s, D22 stays high for %d ms",
              (unsigned long)rise, forward, swapped, low21 ? "yes" : "no", low22 ? "yes" : "no", highMs);
-    if (followed == 20) Log::say("test: PASS, the ESP32 and the CAN board are wired correctly. This does not check the wires to the OBD2 plug.");
+    if (followed && swapped == 20) Log::say("test: FAIL, D21 and D22 touch each other.");
+    else if (followed == 20) Log::say("test: PASS, the ESP32 and the CAN board are wired correctly. This does not check the wires to the OBD2 plug.");
     else if (swapped == 20) Log::say("test: FAIL, the two signal wires are swapped: CTX must go to D21 and CRX to D22.");
     else if (!low21) Log::say("test: FAIL, D21 is held high. Its wire touches 3V3 or another output.");
     else if (!idleHigh) Log::say("test: FAIL, nothing on D22. Check the CAN board's 3V3 and GND, and CRX/RXD to D22.");
