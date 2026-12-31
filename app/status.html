@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dongle status</title>
+<style>
+body{margin:0;padding:20px;background:#0f0e0b;color:#f1e9dd;font:17px/1.45 system-ui,sans-serif}
+main{max-width:34rem;margin:auto}a{color:#ffa94d}h1{font-size:1.4rem;line-height:1.25;margin:.8rem 0 .5rem}
+#help{color:#cbbfae;margin:0 0 1.4rem}table{width:100%;border-collapse:collapse;font-size:.95rem}
+td{padding:.5rem 0;border-top:1px solid #35302a}td:last-child{text-align:right;font-variant-numeric:tabular-nums}
+#lost{color:#ff5a3c}
+</style></head><body><main>
+<a href="/">Back to the dashboard</a>
+<h1 id="title">Asking the dongle…</h1><p id="help"></p><table id="rows"></table><p id="lost" hidden>No answer from the dongle. Check that the phone is still on its Wi-Fi.</p>
+</main><script>
+const $ = i => document.getElementById(i);
+const ROWS = [['kbps', 'Listening at', ' kbps'], ['frames_s', 'Messages heard per second', ''], ['frames', 'Messages heard in total', ''], ['bus_errors', 'Unreadable signals', ''],
+  ['replies', 'Answers to our requests', ''], ['timeouts', 'Requests without an answer', ''], ['refused', 'Requests refused', ''],
+  ['rx_alive', 'CAN board connected', ''], ['state', 'State', ''], ['up_s', 'Running for', ' s'], ['build', 'Firmware', '']];
+async function tick() {
+  try {
+    const s = await (await fetch('/status.json', {cache: 'no-store', signal: AbortSignal.timeout ? AbortSignal.timeout(3000) : undefined})).json();
+    $('title').textContent = s.title; $('help').textContent = s.help; $('lost').hidden = true;
+    $('rows').replaceChildren(...ROWS.map(([k, name, unit]) => {
+      const tr = document.createElement('tr');
+      for (const t of [name, (s[k] === true ? 'yes' : s[k] === false ? 'no' : s[k]) + unit]) { const td = document.createElement('td'); td.textContent = t; tr.append(td); }
+      return tr;
+    }));
+  } catch (e) { $('lost').hidden = false; }
+  setTimeout(tick, 1000);
+}
+tick();
+</script></body></html>

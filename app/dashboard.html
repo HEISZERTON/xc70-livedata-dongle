@@ -24,6 +24,8 @@ header{position:sticky;top:0;z-index:5;background:var(--bg);display:flex;align-i
 .stat i{width:8px;height:8px;border-radius:50%;background:currentColor;box-shadow:0 0 8px currentColor}
 .stat span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .stat.live{color:var(--grn)}.stat.off{color:var(--hot)}
+#why{display:block;margin:0 8px 8px;padding:10px 12px;border:1px solid var(--amb);border-radius:10px;color:var(--ink);text-decoration:none;font-size:14px}
+#why[hidden]{display:none}
 .ib{flex:none;width:32px;height:32px;border-radius:9px;border:1px solid var(--line);background:var(--panel);display:grid;place-items:center;padding:0}
 .ib.on{background:var(--amb);color:#14110e;border-color:var(--amb)}
 .ib svg{width:16px;height:16px}
@@ -111,6 +113,7 @@ main.list-only{grid-auto-rows:auto}
     <button class="ib" id="bAct" aria-label="Car actions" title="Car actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18v3h3l6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/></svg></button>
     <button class="ib" id="bSet" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>
 </header>
+<a id="why" href="/status" hidden></a>
 <main id="grid"></main>
 <div class="scrim" id="scrim"><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
 
@@ -209,6 +212,7 @@ function simTick() {
 }
 
 /* ---------- data source ---------- */
+let why = null;  // the dongle's own explanation when it has no data
 let ws = null, simTimer = null, mode = '', polling = true;
 const acks = {};
 function setStat(c, t) { const e = $('stat'); e.className = 'stat ' + c; e.lastElementChild.textContent = t; e.title = t === 'SIMULATED' ? 'Simulated data' : t === 'LIVE' ? 'Live from the dongle' : t === 'CONNECTING' ? 'Connecting to the dongle' : 'No dongle found'; }
@@ -217,8 +221,8 @@ function useLive(host) {
   clearInterval(simTimer); simTimer = null; mode = 'live'; setStat('off', 'CONNECTING');
   try { ws = new WebSocket('ws://' + host + '/ws'); } catch (e) { setStat('off', 'NO DONGLE'); setTimeout(() => mode === 'live' && useLive(host), 3000); return; }
   ws.onopen = () => setStat('live', 'LIVE');
-  ws.onmessage = e => { try { const m = JSON.parse(e.data); if (m && m.v) put(m.v); if (m && m.ack && acks[m.ack]) { acks[m.ack](m); delete acks[m.ack]; } } catch (x) {} };
-  ws.onclose = () => { setStat('off', 'NO DONGLE'); ws = null; setTimeout(() => mode === 'live' && useLive(host), 3000); };
+  ws.onmessage = e => { try { const m = JSON.parse(e.data); if (m && m.v) put(m.v); if (m && m.status) why = m.status; if (m && m.ack && acks[m.ack]) { acks[m.ack](m); delete acks[m.ack]; } } catch (x) {} };
+  ws.onclose = () => { setStat('off', 'NO DONGLE'); ws = null; why = null; setTimeout(() => mode === 'live' && useLive(host), 3000); };
 }
 function startSource() {
   const onDongle = location.protocol === 'http:' && /^(192\.168\.|10\.|172\.|[a-z0-9-]+\.local$)/i.test(location.hostname);
@@ -306,6 +310,9 @@ function drawGraph(c) {
 }
 
 function update() {
+  const show = mode === 'live' && ws && why && why.code !== 'ok', wy = $('why');
+  wy.hidden = !show;
+  if (show && wy.dataset.t !== why.title) { wy.dataset.t = why.title; wy.textContent = why.title + '. Tap for details.'; }
   for (const c of cells) {
     const {w, s, el} = c;
     if (!s) continue;

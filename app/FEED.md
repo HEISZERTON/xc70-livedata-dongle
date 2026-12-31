@@ -11,6 +11,7 @@ The dongle runs a Wi-Fi hotspot and answers on `192.168.4.1`:
 | `http://192.168.4.1/` | `dashboard.html`, the customizable dashboard |
 | `http://192.168.4.1/signals.json` | the signal list (`app/signals.json`): ids, names, units, ranges, and the CAN request and decoding for each |
 | `ws://192.168.4.1/ws` | the live values, pushed about 10 times a second |
+| `http://192.168.4.1/status` | a page that says why there is or isn't data; `/status.json` has the same as JSON |
 | `http://192.168.4.1/live.json` | the latest values once, for clients that can't hold a WebSocket open |
 
 ## Message format
@@ -26,6 +27,8 @@ Each WebSocket message (and the `live.json` reply) is one JSON object:
 - Numbers are in the base unit listed in `signals.json` (°C, bar, kPa, km/h, %, mA, Nm). Clients convert units themselves (the dashboard lets temperature, pressure and speed each be set separately).
 - `kind` in `signals.json` says what the value is: `num` (a number), `text` (a short string such as a gear, `N R 1 2 3 4 5` or the selector `P R N D`) or `bool` (`true`/`false`).
 - A value the dongle can't read is simply left out. The dashboard greys out a tile when its value hasn't been updated for 3 seconds.
+
+Once a second there is also a `{"status": {"code": "silent", "title": "Nothing is heard from the car"}}` message. The code is `ok` when values are coming in. The codes are in `firmware/live_data/diag.h`.
 
 ## Commands (car actions)
 

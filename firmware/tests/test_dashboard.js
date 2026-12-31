@@ -10,7 +10,7 @@ function classList() {  // same rule as the browser: an undefined second argumen
   return {c, toggle(n, f) { const on = f === undefined ? !c.has(n) : !!f; on ? c.add(n) : c.delete(n); }};
 }
 const VAL = {}, cells = sig.map(s => ({w: {s: s.id, t: 'number'}, s, el: {classList: classList()}, vl: {}}));
-const update = new Function('VAL', 'cells', `const unitOf=()=>'',fmt=(s,v)=>String(v),rangeOf=()=>[0,1],frac=()=>0,esc=x=>x;${code};return update`)(VAL, cells);
+const update = new Function('VAL', 'cells', `const why=null,ws=null,mode='sim',$=()=>({dataset:{}}),unitOf=()=>'',fmt=(s,v)=>String(v),rangeOf=()=>[0,1],frac=()=>0,esc=x=>x;${code};return update`)(VAL, cells);
 const look = () => cells.map(c => [...c.el.classList.c].sort().join());
 for (let i = 0; i < 5; i++) { update(); assert(look().every(x => x === 'stale'), 'a tile without a value changes look'); }
 for (const s of sig) VAL[s.id] = {t: Date.now(), v: s.kind === 'num' ? (s.warn_hi ?? 0) : s.kind === 'bool' ? true : 'N'};

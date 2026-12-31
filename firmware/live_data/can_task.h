@@ -2,7 +2,9 @@
 #pragma once
 #include <Arduino.h>
 #include "driver/twai.h"
+#include "driver/gpio.h"
 #include "volvo.h"
+#include "diag.h"
 
 enum Cmd : uint8_t { CMD_SRI, CMD_ADAPT, CMD_PAUSE, CMD_COUNT };
 static const char *const CMD_NAME[CMD_COUNT] = {"sri_reset", "tcm_adapt_reset", "poll_pause"};
@@ -26,30 +28,39 @@ struct Can {
   inline static volatile State state = LISTENING;
   inline static volatile bool paused = false, rawLog = false, otherTester = false;
   inline static volatile uint32_t lastTraffic = 0, heard = 0, replies = 0, timeouts = 0, refused = 0, busErrors = 0;
+  inline static volatile uint32_t kbps = 500, lastFrame = 0, lastError = 0, lastReplyAt = 0, lastHigh = 0, framesPerSec = 0;
+  inline static volatile bool testWanted = false;
 
   inline static Scheduler sched;
   inline static Reassembler rx[MOD_COUNT];
   inline static int rxReq[MOD_COUNT] = {-1, -1, -1};
   inline static bool installed = false;
-  inline static uint32_t modeSince = 0, cleanSince = 0, cleanFrames = 0, errBase = 0;
+  inline static uint32_t seenErrors = 0, speedSince = 0, cleanSince = 0, cleanFrames = 0, errBase = 0;
   inline static uint32_t lastSend = 0, lastReply = 0, activeSince = 0, otherTesterAt = 0, faultAt = 0;
   inline static int lastSent = -1, strikes = 0;
 
-  static bool begin(twai_mode_t mode) {
+  static bool begin(twai_mode_t mode, uint32_t speed = 500) {
     if (installed) { twai_stop(); twai_driver_uninstall(); installed = false; }
     twai_general_config_t g = TWAI_GENERAL_CONFIG_DEFAULT(TX, RX, mode);
     g.rx_queue_len = 256;
     g.tx_queue_len = 2;
     g.alerts_enabled = TWAI_ALERT_TX_SUCCESS | TWAI_ALERT_TX_FAILED;
     twai_timing_config_t t = TWAI_TIMING_CONFIG_500KBITS();
+    if (speed == 250) t = TWAI_TIMING_CONFIG_250KBITS();
+    if (speed == 125) t = TWAI_TIMING_CONFIG_125KBITS();
     twai_filter_config_t f = TWAI_FILTER_CONFIG_ACCEPT_ALL();
     if (twai_driver_install(&g, &t, &f) != ESP_OK) return false;
     installed = true;
+    kbps = speed;
+    seenErrors = 0;
+    // The transceiver drives this pin firmly, so a pull-down only shows when it isn't there.
+    gpio_set_pull_mode(RX, GPIO_PULLDOWN_ONLY);
     return twai_start() == ESP_OK;
   }
 
-  static void listen(uint32_t now) {
-    if (!begin(TWAI_MODE_LISTEN_ONLY)) { state = FAULT; faultAt = now; return; }
+  static void listen(uint32_t now, uint32_t speed = 500) {
+    speedSince = now;
+    if (!begin(TWAI_MODE_LISTEN_ONLY, speed)) { state = FAULT; faultAt = now; return; }
     state = LISTENING;
     cleanFrames = 0; cleanSince = now; errBase = 0;
   }
@@ -84,6 +95,7 @@ struct Can {
 
   static void onFrame(const twai_message_t &m, uint32_t now) {
     heard = heard + 1;
+    lastFrame = now;
     if (m.extd && m.identifier == TESTER_ID) {  // our own frames don't come back, so this is another tool
       if (!otherTester) Serial.println("# another scan tool is on the bus: not sending for 30 s after it stops");
       otherTester = true; otherTesterAt = now;
@@ -108,6 +120,7 @@ struct Can {
       if (rx[mod].len < REQ[r].need) return;  // cut short: better no value than a wrong one
       replies = replies + 1;
       lastReply = now;
+      lastReplyAt = now;
       sched.answered(r);
       xSemaphoreTake(lock, portMAX_DELAY);
       Volvo::decode(r, rx[mod].buf, values, now);
@@ -165,15 +178,21 @@ struct Can {
     at = now;
     twai_status_info_t s;
     if (!installed || twai_get_status_info(&s) != ESP_OK) return;
-    busErrors = s.bus_error_count;
+    if (s.bus_error_count != seenErrors) { busErrors = busErrors + (s.bus_error_count - seenErrors); seenErrors = s.bus_error_count; lastError = now; }
 
     if (state == LISTENING) {
       // half a second of steady traffic without one bus error means right speed and good wiring
       if (s.bus_error_count != errBase) { errBase = s.bus_error_count; cleanFrames = heard; cleanSince = now; }
       if (!cleanFrames) { cleanFrames = heard; cleanSince = now; }
       if (now - cleanSince >= 500) {
-        if (heard - cleanFrames >= 20 && now - lastTraffic < 500 && !otherTester) startReading(now);
+        if (heard - cleanFrames >= 20 && now - lastTraffic < 500 && !otherTester && kbps == 500) startReading(now);
         else { cleanFrames = heard; cleanSince = now; }
+      }
+      // Something is there but unreadable: listen at the other speeds Volvo uses, only to say so on the
+      // status page. The dongle never sends at them.
+      if (state == LISTENING && now - speedSince > 3000 && now - lastFrame > 3000) {
+        if (kbps != 500) listen(now, kbps == 250 ? 125 : 500);
+        else if (lastError && now - lastError < 1000 && since(lastHigh, now) < 1000) listen(now, 250);
       }
     } else if (state == READING) {
       if (s.state != TWAI_STATE_RUNNING || s.tx_error_counter >= 96 || s.rx_error_counter >= 96) {
@@ -225,6 +244,9 @@ struct Can {
     values.set(V_can_rate, (n - last) * 1000.0f / (now - at), now);
     xSemaphoreGive(lock);
     at = now; last = n;
+    static uint32_t frames = 0;
+    framesPerSec = heard - frames;
+    frames = heard;
   }
 
   static void task(void *) {
@@ -238,7 +260,9 @@ struct Can {
       }
       uint32_t now = millis();
       if (otherTester && now - otherTesterAt > OTHER_TESTER_MS) otherTester = false;
+      if (gpio_get_level(RX)) lastHigh = now;
       checkHealth(now);
+      if (testWanted) { testWanted = false; wiringTest(now); }
       handleCommands();
       now = millis();
       if (state == READING && !paused && !otherTester) poll(now);
@@ -257,6 +281,48 @@ struct Can {
 
   // Milliseconds since t. Never negative: another task may have moved t on after now was read.
   static uint32_t since(uint32_t t, uint32_t now) { return max((int32_t)(now - t), (int32_t)0); }
+
+  static Facts facts() {
+    uint32_t now = millis();
+    Facts f = {};
+    f.fault = state == FAULT; f.reading = state == READING; f.paused = paused; f.otherTester = otherTester;
+    f.rxAlive = state == FAULT || (lastHigh && since(lastHigh, now) < 1000);
+    f.kbps = kbps;
+    f.framesNow = lastFrame && since(lastFrame, now) < 2000;
+    f.errorsNow = lastError && since(lastError, now) < 5000;
+    f.repliesNow = lastReplyAt && since(lastReplyAt, now) < 2000;
+    return f;
+  }
+
+  // Bench check of the ESP32-to-transceiver wires: what goes in at CTX must come back on CRX. It puts
+  // a few very short pulses on the CAN wires, so it only runs from the USB console and never when the
+  // dongle has heard a car since it started.
+  static void wiringTest(uint32_t now) {
+    if (lastFrame || lastError) { Serial.println("# test: skipped, there is something on the CAN wires. Unplug the dongle from the car and reset it first."); return; }
+    if (installed) { twai_stop(); twai_driver_uninstall(); installed = false; }
+    gpio_reset_pin(TX); gpio_reset_pin(RX);
+    gpio_set_direction(RX, GPIO_MODE_INPUT);
+    gpio_set_pull_mode(RX, GPIO_PULLDOWN_ONLY);
+    gpio_set_level(TX, 1);
+    gpio_set_direction(TX, GPIO_MODE_OUTPUT);
+    delay(2);
+    int idleHigh = 0, followed = 0;
+    for (int i = 0; i < 20; i++) {
+      gpio_set_level(TX, 1); delayMicroseconds(200);
+      bool hi = gpio_get_level(RX);
+      gpio_set_level(TX, 0); delayMicroseconds(20);
+      bool lo = !gpio_get_level(RX);
+      gpio_set_level(TX, 1);
+      idleHigh += hi; followed += hi && lo;
+    }
+    Serial.printf("# test: idle high %d/20, followed %d/20\n", idleHigh, followed);
+    if (followed == 20) Serial.println("# test: PASS, the ESP32 and the CAN board are wired correctly. This does not check the wires to the OBD2 plug.");
+    else if (!idleHigh) Serial.println("# test: FAIL, nothing on D22. Check the CAN board's 3V3 and GND, and CRX/RXD to D22.");
+    else if (!followed) Serial.println("# test: FAIL, D22 is fine but D21 has no effect. Check CTX/TXD to D21, and that CAN-H and CAN-L aren't shorted together.");
+    else Serial.println("# test: FAIL, it works only some of the time. Look for a loose wire or a bad solder joint.");
+    gpio_reset_pin(TX);
+    listen(now);
+  }
 
   static const char *describe() {
     if (state == FAULT) return "bus errors, waiting before trying again";

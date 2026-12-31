@@ -28,17 +28,24 @@ To build it yourself: Arduino IDE, boards package "esp32 by Espressif" 3.x, boar
 2. Join that Wi-Fi on the phone. If the phone says there's no internet, choose to stay connected.
 3. Open `http://192.168.4.1`.
 
+## No values?
+
+Tap the banner at the top of the dashboard, or open `http://192.168.4.1/status`. It says in plain words what the dongle hears: nothing, unreadable signals, the low-speed bus, clean traffic but no answers, another scan tool, or a CAN board that isn't connected to the ESP32.
+
+To check the ESP32-to-transceiver wires without the car, put the dongle on USB, open the serial monitor and send `t`. It pulses D21 and checks that D22 follows.
+
 ## What it sends to the car
 
 - Read requests, at the rates in `signals.json`, and the two reset commands when they're tapped twice in the dashboard. Nothing else.
 - It starts listen-only. It only starts asking after half a second of car traffic with no bus errors, so a wrong speed or swapped CAN wires means it stays silent.
+- If it finds signals it can't read at 500 kbps, it also listens at 250 and 125 kbps, only to say so on the status page. It never sends at those speeds.
 - It stops when the bus goes quiet for 3 seconds, on bus errors, and for 30 seconds after another scan tool's last request. If the modules don't answer, it asks only once every 3 seconds, then every 10.
 - The reset commands are refused unless all four wheel speeds were read within the last second and are under 1 km/h.
 - With no bus traffic and no phone connected for 10 minutes it goes into deep sleep, and looks for traffic every 5 seconds. On the bench, press the board's EN/RST button to wake it. The transceiver and buck converter still draw some current, so unplug it if the car will stand for days.
 
 ## Serial commands (115200 baud)
 
-`s` status, `w` Wi-Fi details, `p <password>` change the password, `r` show every request and reply. For a first test in the car, `r` is the log to save.
+`s` status, `w` Wi-Fi details, `p <password>` change the password, `t` test the CAN board's wiring, `r` show every request and reply. For a first test in the car, `r` is the log to save.
 
 ## Files
 
@@ -46,6 +53,7 @@ To build it yourself: Arduino IDE, boards package "esp32 by Espressif" 3.x, boar
 |---|---|
 | `volvo.h` | Requests, reply joining, decoding, scheduling. Plain C++, tested by `python firmware/tests/test_volvo.py` |
 | `can_task.h` | The CAN bus and its safety rules |
+| `diag.h` | The plain-words verdicts on the status page |
 | `web.h` | Wi-Fi, web server, serial console, sleep |
 | `web_assets.h` | The packed dashboard and signal list. Run `python firmware/live_data/make_web_assets.py` after changing `app/` |
 

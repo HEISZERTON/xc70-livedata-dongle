@@ -1,4 +1,5 @@
 #include "../live_data/volvo.h"
+#include "../live_data/diag.h"
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -15,7 +16,34 @@ static void wheels(Values &v, float a, float b, float c, float d, uint32_t t) {
   v.set(V_wheel_fl, a, t); v.set(V_wheel_fr, b, t); v.set(V_wheel_rl, c, t); v.set(V_wheel_rr, d, t);
 }
 
+static int verdicts() {
+  auto is = [](Facts f, const char *code) { return !strcmp(Diag::judge(f).code, code); };
+  Facts f = {};
+  f.kbps = 500;
+  CHECK(is(f, "no_transceiver"));
+  f.errorsNow = true; CHECK(is(f, "no_transceiver"));
+  f.rxAlive = true; CHECK(is(f, "garbled"));
+  f.errorsNow = false; CHECK(is(f, "silent"));
+  f.framesNow = true; CHECK(is(f, "checking"));
+  f.kbps = 125; CHECK(is(f, "low_speed_bus"));
+  f.kbps = 250; CHECK(is(f, "wrong_speed"));
+  f.kbps = 500; f.reading = true; CHECK(is(f, "no_reply"));
+  f.repliesNow = true; CHECK(is(f, "ok"));
+  f.paused = true; CHECK(is(f, "paused"));
+  f.otherTester = true; CHECK(is(f, "other_tester"));
+  f = {}; f.fault = f.rxAlive = true; CHECK(is(f, "fault"));
+  // these strings go into JSON as they are, and the status reply has a fixed buffer
+  for (int bits = 0; bits < 256; bits++) for (uint32_t k : {125u, 250u, 500u}) {
+    Facts g = {!!(bits & 1), !!(bits & 2), !!(bits & 4), !!(bits & 8), !!(bits & 16), k, !!(bits & 32), !!(bits & 64), !!(bits & 128)};
+    Verdict v = Diag::judge(g);
+    CHECK(strlen(v.title) + strlen(v.help) < 420);
+    for (const char *s : {v.title, v.help}) CHECK(!strpbrk(s, "\"\\\n"));
+  }
+  return 0;
+}
+
 static int logic() {
+  if (verdicts()) return 1;
   char j[2560];
   { // standstill: all four, fresh, under 1 km/h, across the millis() rollover too
     Values v;

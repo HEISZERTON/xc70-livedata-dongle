@@ -11,6 +11,7 @@
 #include "web_assets.h"
 
 struct App {
+  static constexpr const char *BUILD = "2";
   static constexpr const char *SSID = "XC70-dongle";
   static constexpr uint32_t SLEEP_AFTER_MS = 10 * 60 * 1000;  // bus quiet and no phone connected
   static constexpr uint32_t SLEEP_CHECK_S = 5;                // then look for traffic this often
@@ -31,6 +32,24 @@ struct App {
   }
   static esp_err_t onPage(httpd_req_t *r) { return sendGz(r, "text/html; charset=utf-8", DASHBOARD_GZ, sizeof DASHBOARD_GZ); }
   static esp_err_t onSignals(httpd_req_t *r) { return sendGz(r, "application/json", SIGNALS_GZ, sizeof SIGNALS_GZ); }
+  static esp_err_t onStatusPage(httpd_req_t *r) { return sendGz(r, "text/html; charset=utf-8", STATUS_GZ, sizeof STATUS_GZ); }
+  static int statusJson(char *b, size_t cap) {
+    Verdict v = Diag::judge(Can::facts());
+    int n = snprintf(b, cap,
+      "{\"code\":\"%s\",\"title\":\"%s\",\"help\":\"%s\",\"state\":\"%s\",\"kbps\":%lu,\"frames\":%lu,\"frames_s\":%lu,"
+      "\"bus_errors\":%lu,\"replies\":%lu,\"timeouts\":%lu,\"refused\":%lu,\"rx_alive\":%s,\"up_s\":%lu,\"build\":\"%s\"}",
+      v.code, v.title, v.help, Can::describe(), (unsigned long)Can::kbps, (unsigned long)Can::heard, (unsigned long)Can::framesPerSec,
+      (unsigned long)Can::busErrors, (unsigned long)Can::replies, (unsigned long)Can::timeouts, (unsigned long)Can::refused,
+      Can::facts().rxAlive ? "true" : "false", (unsigned long)(millis() / 1000), BUILD);
+    return n > 0 && (size_t)n < cap ? n : 0;
+  }
+  static esp_err_t onStatus(httpd_req_t *r) {
+    static char buf[1100];
+    int n = statusJson(buf, sizeof buf);
+    httpd_resp_set_type(r, "application/json");
+    httpd_resp_set_hdr(r, "Cache-Control", "no-store");
+    return httpd_resp_send(r, buf, n);
+  }
   static esp_err_t onLive(httpd_req_t *r) {
     static char buf[MSG_MAX];  // handlers all run in the one server task
     xSemaphoreTake(Can::lock, portMAX_DELAY);
@@ -113,6 +132,13 @@ struct App {
       int n = Volvo::json(Can::values, millis(), true, msg, sizeof msg);
       xSemaphoreGive(Can::lock);
       if (n) for (size_t i = 0; i < count; i++) sendText(fds[i], msg, n);
+      static uint32_t statusAt = 0;
+      if (millis() - statusAt >= 1000) {  // why there is no data, for the dashboard's banner
+        statusAt = millis();
+        Verdict v = Diag::judge(Can::facts());
+        n = snprintf(msg, sizeof msg, "{\"status\":{\"code\":\"%s\",\"title\":\"%s\"}}", v.code, v.title);
+        for (size_t i = 0; i < count; i++) sendText(fds[i], msg, n);
+      }
     }
     pushing = false;
   }
@@ -146,6 +172,8 @@ struct App {
     u.uri = "/";             u.handler = onPage;    httpd_register_uri_handler(server, &u);
     u.uri = "/signals.json"; u.handler = onSignals; httpd_register_uri_handler(server, &u);
     u.uri = "/live.json";    u.handler = onLive;    httpd_register_uri_handler(server, &u);
+    u.uri = "/status";       u.handler = onStatusPage; httpd_register_uri_handler(server, &u);
+    u.uri = "/status.json";  u.handler = onStatus;  httpd_register_uri_handler(server, &u);
     u.uri = "/ws";           u.handler = onSocket;  u.is_websocket = true; httpd_register_uri_handler(server, &u);
   }
 
@@ -170,8 +198,9 @@ struct App {
       if (!strcmp(line, "r")) { Can::rawLog = !Can::rawLog; Serial.printf("# raw frames %s\n", Can::rawLog ? "on" : "off"); }
       else if (!strcmp(line, "s")) printStatus();
       else if (!strcmp(line, "w")) printInfo();
+      else if (!strcmp(line, "t")) Can::testWanted = true;
       else if (!strncmp(line, "p ", 2)) setPassword(line + 2);
-      else Serial.println("# r = show requests and replies, s = status, w = Wi-Fi details, p <new password> = change the Wi-Fi password");
+      else Serial.println("# r = show requests and replies, s = status, w = Wi-Fi details, t = test the CAN board's wiring (not in the car), p <new password> = change the Wi-Fi password");
     }
   }
   static void setPassword(const char *s) {
