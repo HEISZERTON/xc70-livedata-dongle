@@ -11,7 +11,7 @@
 #include "web_assets.h"
 
 struct App {
-  static constexpr const char *BUILD = "2";
+  static constexpr const char *BUILD = "3";
   static constexpr const char *SSID = "XC70-dongle";
   static constexpr uint32_t SLEEP_AFTER_MS = 10 * 60 * 1000;  // bus quiet and no phone connected
   static constexpr uint32_t SLEEP_CHECK_S = 5;                // then look for traffic this often

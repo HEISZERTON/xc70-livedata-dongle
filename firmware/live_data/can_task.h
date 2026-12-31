@@ -316,10 +316,34 @@ struct Can {
       idleHigh += hi; followed += hi && lo;
     }
     Serial.printf("# test: idle high %d/20, followed %d/20\n", idleHigh, followed);
+    // Narrow down a failure. D21: does a CAN board input hang on it? That input has its own weak
+    // pull-up, so after a short low the line climbs back within a few microseconds; a loose wire doesn't.
+    gpio_set_level(TX, 0); delayMicroseconds(20);
+    gpio_set_direction(TX, GPIO_MODE_INPUT);
+    gpio_set_pull_mode(TX, GPIO_FLOATING);
+    uint32_t t = micros();
+    while (!gpio_get_level(TX) && micros() - t < 2000) {}
+    uint32_t rise = micros() - t;
+    gpio_set_pull_mode(TX, GPIO_PULLDOWN_ONLY); delay(2);
+    bool txDriven = gpio_get_level(TX);  // high against our pull-down: an output is connected here
+    gpio_set_pull_mode(TX, GPIO_FLOATING);
+    // Hold D21 low: a CAN board without 3V3 lives off D21 for a moment, then D22 drops.
+    int highMs = 0;
+    if (!txDriven) {
+      gpio_set_level(TX, 0);
+      gpio_set_direction(TX, GPIO_MODE_OUTPUT);
+      while (highMs < 50 && gpio_get_level(RX)) { delay(1); highMs++; }
+      gpio_set_level(TX, 1);
+    }
+    Serial.printf("# test: D21 climbs back in %lu us, D21 driven from outside: %s, D22 stays high for %d ms\n",
+                  (unsigned long)rise, txDriven ? "yes" : "no", highMs);
     if (followed == 20) Serial.println("# test: PASS, the ESP32 and the CAN board are wired correctly. This does not check the wires to the OBD2 plug.");
+    else if (txDriven) Serial.println("# test: FAIL, D21 is on an output of the CAN board (CRX/RXD) or on a power wire. CTX and CRX may be swapped.");
     else if (!idleHigh) Serial.println("# test: FAIL, nothing on D22. Check the CAN board's 3V3 and GND, and CRX/RXD to D22.");
-    else if (!followed) Serial.println("# test: FAIL, D22 is fine but D21 has no effect. Check CTX/TXD to D21, and that CAN-H and CAN-L aren't shorted together.");
-    else Serial.println("# test: FAIL, it works only some of the time. Look for a loose wire or a bad solder joint.");
+    else if (followed) Serial.println("# test: FAIL, it works only some of the time. Look for a loose wire or a bad solder joint.");
+    else if (rise > 100) Serial.println("# test: FAIL, D21 doesn't seem to be connected to the CAN board. Check CTX/TXD to D21.");
+    else if (highMs < 50) Serial.println("# test: FAIL, the CAN board seems to have no 3V3 or GND of its own.");
+    else Serial.println("# test: FAIL, the wires to the ESP32 look fine, but the CAN board can't drive its CAN side: CAN-H and CAN-L are shorted together, or the CAN board is dead.");
     gpio_reset_pin(TX);
     listen(now);
   }
