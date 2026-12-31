@@ -34,6 +34,10 @@ Tap the banner at the top of the dashboard, or open `http://192.168.4.1/status`.
 
 To check the ESP32-to-transceiver wires without the car, put the dongle on USB, open the serial monitor and send `t`. It pulses D21 and checks that D22 follows.
 
+## The log
+
+The dongle keeps a log in its own flash that survives losing power: status changes, counters, the first sight of each ID the car sends, and the first 600 requests and replies after each power-up. It keeps the last 10 power-ups, up to 80 KB each. Download it from the status page (`http://192.168.4.1/log.txt`), or send `l` on the serial console. Times are seconds since that power-up.
+
 ## What it sends to the car
 
 - Read requests, at the rates in `signals.json`, and the two reset commands when they're tapped twice in the dashboard. Nothing else.
@@ -45,7 +49,7 @@ To check the ESP32-to-transceiver wires without the car, put the dongle on USB, 
 
 ## Serial commands (115200 baud)
 
-`s` status, `w` Wi-Fi details, `p <password>` change the password, `t` test the CAN board's wiring, `r` show every request and reply. For a first test in the car, `r` is the log to save.
+`s` status, `w` Wi-Fi details, `p <password>` change the password, `t` test the CAN board's wiring, `l` print the saved log, `r` show every request and reply. For a first test in the car, `r` is the log to save.
 
 ## Files
 
@@ -54,6 +58,7 @@ To check the ESP32-to-transceiver wires without the car, put the dongle on USB, 
 | `volvo.h` | Requests, reply joining, decoding, scheduling. Plain C++, tested by `python firmware/tests/test_volvo.py` |
 | `can_task.h` | The CAN bus and its safety rules |
 | `diag.h` | The plain-words verdicts on the status page |
+| `log.h` | The saved log |
 | `web.h` | Wi-Fi, web server, serial console, sleep |
 | `web_assets.h` | The packed dashboard and signal list. Run `python firmware/live_data/make_web_assets.py` after changing `app/` |
 

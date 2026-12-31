@@ -8,10 +8,11 @@
 #include "esp_random.h"
 #include "esp_sleep.h"
 #include "can_task.h"
+#include "log.h"
 #include "web_assets.h"
 
 struct App {
-  static constexpr const char *BUILD = "3";
+  static constexpr const char *BUILD = "4";
   static constexpr const char *SSID = "XC70-dongle";
   static constexpr uint32_t SLEEP_AFTER_MS = 10 * 60 * 1000;  // bus quiet and no phone connected
   static constexpr uint32_t SLEEP_CHECK_S = 5;                // then look for traffic this often
@@ -42,6 +43,13 @@ struct App {
       (unsigned long)Can::busErrors, (unsigned long)Can::replies, (unsigned long)Can::timeouts, (unsigned long)Can::refused,
       Can::facts().rxAlive ? "true" : "false", (unsigned long)(millis() / 1000), BUILD);
     return n > 0 && (size_t)n < cap ? n : 0;
+  }
+  static esp_err_t onLog(httpd_req_t *r) {
+    httpd_resp_set_type(r, "text/plain; charset=utf-8");
+    httpd_resp_set_hdr(r, "Content-Disposition", "attachment; filename=\"xc70-dongle-log.txt\"");
+    httpd_resp_set_hdr(r, "Cache-Control", "no-store");
+    bool ok = Log::readAll([r](const char *p, size_t n) { return httpd_resp_send_chunk(r, p, n) == ESP_OK; });
+    return ok ? httpd_resp_send_chunk(r, nullptr, 0) : ESP_FAIL;
   }
   static esp_err_t onStatus(httpd_req_t *r) {
     static char buf[1100];
@@ -174,6 +182,7 @@ struct App {
     u.uri = "/live.json";    u.handler = onLive;    httpd_register_uri_handler(server, &u);
     u.uri = "/status";       u.handler = onStatusPage; httpd_register_uri_handler(server, &u);
     u.uri = "/status.json";  u.handler = onStatus;  httpd_register_uri_handler(server, &u);
+    u.uri = "/log.txt";      u.handler = onLog;     httpd_register_uri_handler(server, &u);
     u.uri = "/ws";           u.handler = onSocket;  u.is_websocket = true; httpd_register_uri_handler(server, &u);
   }
 
@@ -198,9 +207,10 @@ struct App {
       if (!strcmp(line, "r")) { Can::rawLog = !Can::rawLog; Serial.printf("# raw frames %s\n", Can::rawLog ? "on" : "off"); }
       else if (!strcmp(line, "s")) printStatus();
       else if (!strcmp(line, "w")) printInfo();
+      else if (!strcmp(line, "l")) { Log::readAll([](const char *p, size_t n) { Serial.write((const uint8_t *)p, n); return true; }); Serial.println("# end of log"); }
       else if (!strcmp(line, "t")) Can::testWanted = true;
       else if (!strncmp(line, "p ", 2)) setPassword(line + 2);
-      else Serial.println("# r = show requests and replies, s = status, w = Wi-Fi details, t = test the CAN board's wiring (not in the car), p <new password> = change the Wi-Fi password");
+      else Serial.println("# r = show requests and replies, s = status, w = Wi-Fi details, t = test the CAN board's wiring (not in the car), l = print the saved log, p <new password> = change the Wi-Fi password");
     }
   }
   static void setPassword(const char *s) {
@@ -238,10 +248,37 @@ struct App {
     Serial.setTxBufferSize(4096);
     Serial.begin(115200);
     Serial.println("\n# XC70 dongle, live_data");
+    Log::begin();
+    Log::line("start, firmware %s, reset reason %d", BUILD, (int)esp_reset_reason());
     Can::start();
     startWeb();
     printInfo();
     lastPhone = millis();
+  }
+
+  // A line whenever the verdict changes, and the counters every 5 s in the first 2 minutes, then every
+  // minute. Nothing is written while nothing changes.
+  static void keepLog(uint32_t now) {
+    static uint32_t at = 0, lineAt = 0, flushAt = 0, lastSum = 0;
+    static const char *code = "";
+    static int phones = 0;
+    if (now - at >= 500) {
+      at = now;
+      Verdict v = Diag::judge(Can::facts());
+      uint32_t sum = Can::heard + Can::replies + Can::timeouts + Can::refused + Can::busErrors;
+      bool changed = strcmp(v.code, code) != 0;
+      if (changed) { code = v.code; Log::line("== %s: %s", v.code, v.title); }
+      if (changed || (sum != lastSum && now - lineAt >= (now < 120000 ? 5000u : 60000u))) {
+        lineAt = now;
+        lastSum = sum;
+        Log::line("%lu kbps, heard %lu (%lu/s), unreadable %lu, answers %lu, no answer %lu, refused %lu, CAN board %s",
+                  (unsigned long)Can::kbps, (unsigned long)Can::heard, (unsigned long)Can::framesPerSec, (unsigned long)Can::busErrors,
+                  (unsigned long)Can::replies, (unsigned long)Can::timeouts, (unsigned long)Can::refused, Can::facts().rxAlive ? "ok" : "not seen");
+      }
+      int p = WiFi.softAPgetStationNum();
+      if (p != phones) { phones = p; Log::line("phones connected: %d", p); }
+    }
+    if (now - flushAt >= 2000) { flushAt = now; Log::flush(); }
   }
 
   static void loop() {
@@ -254,9 +291,12 @@ struct App {
       if (httpd_queue_work(server, push, nullptr) != ESP_OK) pushing = false;
     }
     if (now - statusAt >= 5000) { statusAt = now; if (!Can::rawLog) printStatus(); }
+    keepLog(now);
     if (WiFi.softAPgetStationNum() > 0) lastPhone = now;
     if (now - lastPhone > SLEEP_AFTER_MS && Can::since(Can::lastTraffic, now) > SLEEP_AFTER_MS) {
       Serial.println("# the car is asleep and no phone is connected: sleeping");
+      Log::line("sleeping");
+      Log::flush();
       Serial.flush();
       sleepNow();
     }

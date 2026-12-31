@@ -5,6 +5,7 @@
 #include "driver/gpio.h"
 #include "volvo.h"
 #include "diag.h"
+#include "log.h"
 
 enum Cmd : uint8_t { CMD_SRI, CMD_ADAPT, CMD_PAUSE, CMD_COUNT };
 static const char *const CMD_NAME[CMD_COUNT] = {"sri_reset", "tcm_adapt_reset", "poll_pause"};
@@ -85,11 +86,35 @@ struct Can {
     return twai_transmit(&m, 0) == ESP_OK;
   }
 
+  // The saved log gets the first requests and replies, and the first sight of each ID the car sends.
+  static void noteId(const twai_message_t &m) {
+    static uint32_t seen[48];
+    static int n = 0;
+    uint32_t id = m.identifier | (m.extd ? 0x80000000u : 0);
+    for (int i = 0; i < n; i++) if (seen[i] == id) return;
+    if (n == 48) return;
+    seen[n++] = id;
+    char s[48];
+    frameText('*', m, s, sizeof s);
+    Log::line("%lu kbps %s", (unsigned long)kbps, s);
+  }
+  static int frameText(char dir, const twai_message_t &m, char *s, size_t cap) {
+    int n = snprintf(s, cap, "%c %08lX#", dir, (unsigned long)m.identifier);
+    for (int i = 0; i < m.data_length_code && i < 8; i++) n += snprintf(s + n, cap - n, "%02X", m.data[i]);
+    return n;
+  }
   static void logFrame(char dir, const twai_message_t &m) {
+    static int saved = 0;
+    if (saved < 600) {
+      saved++;
+      char f[48];
+      frameText(dir, m, f, sizeof f);
+      Log::line("%s", f);
+    }
     if (!rawLog) return;
     char s[48];
-    int n = snprintf(s, sizeof s, "%lu %c %08lX#", (unsigned long)millis(), dir, (unsigned long)m.identifier);
-    for (int i = 0; i < m.data_length_code && i < 8; i++) n += snprintf(s + n, sizeof s - n, "%02X", m.data[i]);
+    int n = snprintf(s, sizeof s, "%lu ", (unsigned long)millis());
+    n += frameText(dir, m, s + n, sizeof s - n);
     if (Serial.availableForWrite() > n + 2) Serial.println(s);  // drop log lines rather than stall the bus
   }
 
@@ -97,13 +122,13 @@ struct Can {
     heard = heard + 1;
     lastFrame = now;
     if (m.extd && m.identifier == TESTER_ID) {  // our own frames don't come back, so this is another tool
-      if (!otherTester) Serial.println("# another scan tool is on the bus: not sending for 30 s after it stops");
+      if (!otherTester) Log::say("another scan tool is on the bus: not sending for 30 s after it stops");
       otherTester = true; otherTesterAt = now;
       logFrame('<', m);
       return;
     }
     int mod = m.extd ? Volvo::modByReplyId(m.identifier) : -1;
-    if (mod < 0) { lastTraffic = now; return; }  // only the car's own traffic counts as "awake"
+    if (mod < 0) { lastTraffic = now; noteId(m); return; }  // only the car's own traffic counts as "awake"
     logFrame('<', m);
     if (m.rtr || m.data_length_code != 8) return;
 
@@ -166,7 +191,7 @@ struct Can {
       a.err = sendCommand(c.cmd);
       a.ok = !a.err;
       lastSent = -1;
-      Serial.printf("# command %s: %s\n", CMD_NAME[c.cmd], a.ok ? "sent" : a.err);
+      Log::say("command %s: %s", CMD_NAME[c.cmd], a.ok ? "sent" : a.err);
     }
     a.paused = paused;
     xQueueSend(acks, &a, 0);
@@ -197,7 +222,7 @@ struct Can {
     } else if (state == READING) {
       if (s.state != TWAI_STATE_RUNNING || s.tx_error_counter >= 96 || s.rx_error_counter >= 96) {
         strikes++;
-        Serial.printf("# bus errors (tx %lu, rx %lu): stopped sending\n", (unsigned long)s.tx_error_counter, (unsigned long)s.rx_error_counter);
+        Log::say("bus errors (tx %lu, rx %lu): stopped sending", (unsigned long)s.tx_error_counter, (unsigned long)s.rx_error_counter);
         state = FAULT; faultAt = now;
         twai_stop(); twai_driver_uninstall(); installed = false;
       } else if (now - lastTraffic > QUIET_MS) {
@@ -298,7 +323,7 @@ struct Can {
   // a few very short pulses on the CAN wires, so it only runs from the USB console and never when the
   // dongle has heard a car since it started.
   static void wiringTest(uint32_t now) {
-    if (lastFrame || lastError) { Serial.println("# test: skipped, there is something on the CAN wires. Unplug the dongle from the car and reset it first."); return; }
+    if (lastFrame || lastError) { Log::say("test: skipped, there is something on the CAN wires. Unplug the dongle from the car and reset it first."); return; }
     if (installed) { twai_stop(); twai_driver_uninstall(); installed = false; }
     gpio_reset_pin(TX); gpio_reset_pin(RX);
     gpio_set_direction(RX, GPIO_MODE_INPUT);
@@ -315,7 +340,7 @@ struct Can {
       gpio_set_level(TX, 1);
       idleHigh += hi; followed += hi && lo;
     }
-    Serial.printf("# test: idle high %d/20, followed %d/20\n", idleHigh, followed);
+    Log::say("test: idle high %d/20, followed %d/20", idleHigh, followed);
     // Narrow down a failure. D21: does a CAN board input hang on it? That input has its own weak
     // pull-up, so after a short low the line climbs back within a few microseconds; a loose wire doesn't.
     gpio_set_level(TX, 0); delayMicroseconds(20);
@@ -335,15 +360,15 @@ struct Can {
       while (highMs < 50 && gpio_get_level(RX)) { delay(1); highMs++; }
       gpio_set_level(TX, 1);
     }
-    Serial.printf("# test: D21 climbs back in %lu us, D21 driven from outside: %s, D22 stays high for %d ms\n",
+    Log::say("test: D21 climbs back in %lu us, D21 driven from outside: %s, D22 stays high for %d ms",
                   (unsigned long)rise, txDriven ? "yes" : "no", highMs);
-    if (followed == 20) Serial.println("# test: PASS, the ESP32 and the CAN board are wired correctly. This does not check the wires to the OBD2 plug.");
-    else if (txDriven) Serial.println("# test: FAIL, D21 is on an output of the CAN board (CRX/RXD) or on a power wire. CTX and CRX may be swapped.");
-    else if (!idleHigh) Serial.println("# test: FAIL, nothing on D22. Check the CAN board's 3V3 and GND, and CRX/RXD to D22.");
-    else if (followed) Serial.println("# test: FAIL, it works only some of the time. Look for a loose wire or a bad solder joint.");
-    else if (rise > 100) Serial.println("# test: FAIL, D21 doesn't seem to be connected to the CAN board. Check CTX/TXD to D21.");
-    else if (highMs < 50) Serial.println("# test: FAIL, the CAN board seems to have no 3V3 or GND of its own.");
-    else Serial.println("# test: FAIL, the wires to the ESP32 look fine, but the CAN board can't drive its CAN side: CAN-H and CAN-L are shorted together, or the CAN board is dead.");
+    if (followed == 20) Log::say("test: PASS, the ESP32 and the CAN board are wired correctly. This does not check the wires to the OBD2 plug.");
+    else if (txDriven) Log::say("test: FAIL, D21 is on an output of the CAN board (CRX/RXD) or on a power wire. CTX and CRX may be swapped.");
+    else if (!idleHigh) Log::say("test: FAIL, nothing on D22. Check the CAN board's 3V3 and GND, and CRX/RXD to D22.");
+    else if (followed) Log::say("test: FAIL, it works only some of the time. Look for a loose wire or a bad solder joint.");
+    else if (rise > 100) Log::say("test: FAIL, D21 doesn't seem to be connected to the CAN board. Check CTX/TXD to D21.");
+    else if (highMs < 50) Log::say("test: FAIL, the CAN board seems to have no 3V3 or GND of its own.");
+    else Log::say("test: FAIL, the wires to the ESP32 look fine, but the CAN board can't drive its CAN side: CAN-H and CAN-L are shorted together, or the CAN board is dead.");
     gpio_reset_pin(TX);
     listen(now);
   }
