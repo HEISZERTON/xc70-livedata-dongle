@@ -63,7 +63,7 @@ struct Diag {
               "One of the two CAN wires is probably loose or on the wrong pin, or the ground is missing. CAN-H goes to OBD2 pin 6, CAN-L to pin 14, GND to pins 4 and 5."};
     if (f.testFailed)
       return {"failed_test", "Nothing is heard, and the CAN board failed its last self-test",
-              "The fault is in the dongle, not the car. Check the CAN board's GND and 3V3 joints and that CAN-H and CAN-L don't touch, then run the self-test again over USB."};
+              "The fault is in the dongle, not the car. Check the D21 to CTX wire, the CAN board's GND and 3V3 joints and that CAN-H and CAN-L don't touch, then run the self-test again over USB."};
     return {"silent", "Nothing is heard from the car",
             "Turn the ignition on. If it is on, CAN-H and CAN-L are swapped, not connected, or on the wrong pins: CAN-H goes to OBD2 pin 6, CAN-L to pin 14. Seen from the wire side, the plug's pin numbers are mirrored."};
   }

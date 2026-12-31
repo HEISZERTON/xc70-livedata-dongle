@@ -395,26 +395,33 @@ struct Can {
     gpio_set_direction(RX, GPIO_MODE_INPUT);
     gpio_set_pull_mode(RX, GPIO_PULLDOWN_ONLY);
     gpio_set_level(TX, 1);
-    gpio_set_direction(TX, GPIO_MODE_OUTPUT);
+    gpio_set_direction(TX, GPIO_MODE_INPUT_OUTPUT);  // also read back, so we know that D21 really moves
     delay(2);
-    int idleHigh = 0, followed = 0;
+    int idleHigh = 0, followed = 0, driven = 0;
     for (int i = 0; i < 20; i++) {
       gpio_set_level(TX, 1); delayMicroseconds(200);
-      bool hi = gpio_get_level(RX);
-      gpio_set_level(TX, 0); delayMicroseconds(20);
+      bool hi = gpio_get_level(RX), up = gpio_get_level(TX);
+      gpio_set_level(TX, 0); delayMicroseconds(50);
       bool lo = !gpio_get_level(RX);
+      driven += up && !gpio_get_level(TX);
       gpio_set_level(TX, 1);
       idleHigh += hi; followed += hi && lo;
     }
-    Log::say("test: idle high %d/20, followed %d/20", idleHigh, followed);
+    Log::say("test: D21 switched %d/20, D22 idle high %d/20, D22 followed %d/20", driven, idleHigh, followed);
     // Narrow down a failure. D21: does a CAN board input hang on it? That input has its own weak
     // pull-up, so after a short low the line climbs back within a few microseconds; a loose wire doesn't.
-    gpio_set_level(TX, 0); delayMicroseconds(20);
-    gpio_set_direction(TX, GPIO_MODE_INPUT);
+    // The ESP32's own pull-up must be off before the pin is let go, or it charges the line itself.
     gpio_set_pull_mode(TX, GPIO_FLOATING);
-    uint32_t t = micros();
-    while (!gpio_get_level(TX) && micros() - t < 2000) {}
-    uint32_t rise = micros() - t;
+    uint32_t rise = 0;  // the slowest of 5
+    for (int i = 0; i < 5; i++) {
+      gpio_set_level(TX, 0);
+      gpio_set_direction(TX, GPIO_MODE_INPUT_OUTPUT);
+      delayMicroseconds(50);
+      gpio_set_direction(TX, GPIO_MODE_INPUT);
+      uint32_t t = micros();
+      while (!gpio_get_level(TX) && micros() - t < 2000) {}
+      rise = max(rise, (uint32_t)(micros() - t));
+    }
     // Can we pull each line low at all? If not, it is stuck to 3V3. Weakest drive, 20 us at a time.
     // And if D21 follows D22, the two wires are swapped.
     auto pulse = [](gpio_num_t out, gpio_num_t in, bool &wentLow) {
@@ -439,6 +446,17 @@ struct Can {
     bool low21, low22;
     int forward = pulse(TX, RX, low21), swapped = pulse(RX, TX, low22);
     gpio_set_pull_mode(RX, GPIO_PULLDOWN_ONLY);
+    // Is CTX on another pin by mistake? Pull each free pin low for a moment and watch D22.
+    int other = -1;
+    if (followed < 20) {
+      for (int p : {4, 5, 13, 14, 15, 16, 17, 18, 19, 23, 25, 26, 27, 32, 33}) {
+        gpio_num_t g = (gpio_num_t)p;
+        gpio_reset_pin(g);
+        bool ok;
+        if (pulse(g, RX, ok) == 20) other = p;
+        gpio_reset_pin(g);
+      }
+    }
     // Hold D21 low: a CAN board without 3V3 lives off D21 for a moment, then D22 drops.
     int highMs = 0;
     if (low21) {
@@ -449,15 +467,17 @@ struct Can {
     }
     Log::say("test: D21 climbs back in %lu us, D22 follows D21 %d/20, D21 follows D22 %d/20, D21 can go low: %s, D22 can go low: %s, D22 stays high for %d ms",
              (unsigned long)rise, forward, swapped, low21 ? "yes" : "no", low22 ? "yes" : "no", highMs);
+    if (other >= 0) Log::say("test: D22 follows pin D%d", other);
     if (followed && swapped == 20) Log::say("test: FAIL, D21 and D22 touch each other.");
     else if (followed == 20) Log::say("test: PASS, the ESP32 and the CAN board are wired correctly. This does not check the wires to the OBD2 plug.");
     else if (swapped == 20) Log::say("test: FAIL, the two signal wires are swapped: CTX must go to D21 and CRX to D22.");
+    else if (other >= 0) Log::say("test: FAIL, CTX is wired to D%d instead of D21.", other);
     else if (!low21) Log::say("test: FAIL, D21 is held high. Its wire touches 3V3 or another output.");
     else if (!idleHigh) Log::say("test: FAIL, nothing on D22. Check the CAN board's 3V3 and GND, and CRX/RXD to D22.");
     else if (followed) Log::say("test: FAIL, it works only some of the time. Look for a loose wire or a bad solder joint.");
-    else if (rise > 100) Log::say("test: FAIL, D21 doesn't seem to be connected to the CAN board. Check CTX/TXD to D21.");
+    else if (rise > 100) Log::say("test: FAIL, D21 is not connected to the CAN board. Check the wire from D21 to CTX/TXD and both its joints.");
     else if (highMs < 50) Log::say("test: FAIL, the CAN board seems to have no 3V3 or GND of its own.");
-    else Log::say("test: FAIL, the wires to the ESP32 look fine, but the CAN board can't drive its CAN side: CAN-H and CAN-L are shorted together, or the CAN board is dead.");
+    else Log::say("test: FAIL, something hangs on D21, but the CAN board doesn't react to it. Check D21 to CTX with a meter, then test again with CAN-H and CAN-L disconnected from the plug.");
     saveTest(followed == 20 && swapped < 20 ? TEST_PASS : TEST_FAIL);
     gpio_reset_pin(TX);
     listen(now);
