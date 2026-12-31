@@ -32,7 +32,7 @@ To build it yourself: Arduino IDE, boards package "esp32 by Espressif" 3.x, boar
 
 Tap the banner at the top of the dashboard, or open `http://192.168.4.1/status`. It says in plain words what the dongle hears: nothing, unreadable signals, the low-speed bus, clean traffic but no answers, another scan tool, or a CAN board that isn't connected to the ESP32.
 
-To check the ESP32-to-transceiver wires without the car, put the dongle on USB, open the serial monitor and send `t`. It pulses D21 and checks that D22 follows.
+To check the ESP32-to-transceiver wires without the car, put the dongle on USB, open the serial monitor and send `t`. It pulses D21 and checks that D22 follows. The result is remembered and shown on the status page and in the log until the next test, so run it again after a repair.
 
 ## The log
 

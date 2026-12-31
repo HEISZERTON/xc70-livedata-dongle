@@ -1,6 +1,7 @@
 // Everything that touches the CAN bus. Runs in its own task.
 #pragma once
 #include <Arduino.h>
+#include <Preferences.h>
 #include "driver/twai.h"
 #include "driver/gpio.h"
 #include "volvo.h"
@@ -31,6 +32,24 @@ struct Can {
   inline static volatile uint32_t lastTraffic = 0, heard = 0, replies = 0, timeouts = 0, refused = 0, busErrors = 0;
   inline static volatile uint32_t kbps = 500, lastFrame = 0, lastError = 0, lastReplyAt = 0, lastHigh = 0, framesPerSec = 0;
   inline static volatile bool testWanted = false;
+  enum TestResult : uint8_t { TEST_NONE, TEST_PASS, TEST_FAIL };
+  inline static volatile uint8_t lastTest = TEST_NONE;  // kept in flash until the next test
+
+  static void loadTest() {
+    Preferences p;
+    p.begin("dongle", false);
+    lastTest = p.getUChar("test", TEST_NONE);
+    p.end();
+  }
+  static void saveTest(TestResult r) {
+    if (lastTest == r) return;
+    lastTest = r;
+    Preferences p;
+    p.begin("dongle", false);
+    p.putUChar("test", r);
+    p.end();
+  }
+  static const char *testText() { return lastTest == TEST_PASS ? "passed" : lastTest == TEST_FAIL ? "FAILED" : "not run yet"; }
 
   inline static Scheduler sched;
   inline static Reassembler rx[MOD_COUNT];
@@ -316,6 +335,7 @@ struct Can {
     f.framesNow = lastFrame && since(lastFrame, now) < 2000;
     f.errorsNow = lastError && since(lastError, now) < 5000;
     f.repliesNow = lastReplyAt && since(lastReplyAt, now) < 2000;
+    f.testFailed = lastTest == TEST_FAIL;
     return f;
   }
 
@@ -392,6 +412,7 @@ struct Can {
     else if (rise > 100) Log::say("test: FAIL, D21 doesn't seem to be connected to the CAN board. Check CTX/TXD to D21.");
     else if (highMs < 50) Log::say("test: FAIL, the CAN board seems to have no 3V3 or GND of its own.");
     else Log::say("test: FAIL, the wires to the ESP32 look fine, but the CAN board can't drive its CAN side: CAN-H and CAN-L are shorted together, or the CAN board is dead.");
+    saveTest(followed == 20 && swapped < 20 ? TEST_PASS : TEST_FAIL);
     gpio_reset_pin(TX);
     listen(now);
   }

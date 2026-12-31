@@ -12,7 +12,7 @@
 #include "web_assets.h"
 
 struct App {
-  static constexpr const char *BUILD = "5";
+  static constexpr const char *BUILD = "6";
   static constexpr const char *SSID = "XC70-dongle";
   static constexpr uint32_t SLEEP_AFTER_MS = 10 * 60 * 1000;  // bus quiet and no phone connected
   static constexpr uint32_t SLEEP_CHECK_S = 5;                // then look for traffic this often
@@ -38,10 +38,10 @@ struct App {
     Verdict v = Diag::judge(Can::facts());
     int n = snprintf(b, cap,
       "{\"code\":\"%s\",\"title\":\"%s\",\"help\":\"%s\",\"state\":\"%s\",\"kbps\":%lu,\"frames\":%lu,\"frames_s\":%lu,"
-      "\"bus_errors\":%lu,\"replies\":%lu,\"timeouts\":%lu,\"refused\":%lu,\"rx_alive\":%s,\"up_s\":%lu,\"build\":\"%s\"}",
+      "\"bus_errors\":%lu,\"replies\":%lu,\"timeouts\":%lu,\"refused\":%lu,\"rx_alive\":%s,\"self_test\":\"%s\",\"up_s\":%lu,\"build\":\"%s\"}",
       v.code, v.title, v.help, Can::describe(), (unsigned long)Can::kbps, (unsigned long)Can::heard, (unsigned long)Can::framesPerSec,
       (unsigned long)Can::busErrors, (unsigned long)Can::replies, (unsigned long)Can::timeouts, (unsigned long)Can::refused,
-      Can::facts().rxAlive ? "true" : "false", (unsigned long)(millis() / 1000), BUILD);
+      Can::facts().rxAlive ? "true" : "false", Can::testText(), (unsigned long)(millis() / 1000), BUILD);
     return n > 0 && (size_t)n < cap ? n : 0;
   }
   static esp_err_t onLog(httpd_req_t *r) {
@@ -250,6 +250,7 @@ struct App {
     Serial.println("\n# XC70 dongle, live_data");
     Log::begin();
     Log::line("start, firmware %s, reset reason %d", BUILD, (int)esp_reset_reason());
+    Can::loadTest();
     Can::start();
     startWeb();
     printInfo();
@@ -271,9 +272,9 @@ struct App {
       if (changed || (sum != lastSum && now - lineAt >= (now < 120000 ? 5000u : 60000u))) {
         lineAt = now;
         lastSum = sum;
-        Log::line("%lu kbps, heard %lu (%lu/s), unreadable %lu, answers %lu, no answer %lu, refused %lu, CAN board %s",
+        Log::line("%lu kbps, heard %lu (%lu/s), unreadable %lu, answers %lu, no answer %lu, refused %lu, D22 %s, last self-test %s",
                   (unsigned long)Can::kbps, (unsigned long)Can::heard, (unsigned long)Can::framesPerSec, (unsigned long)Can::busErrors,
-                  (unsigned long)Can::replies, (unsigned long)Can::timeouts, (unsigned long)Can::refused, Can::facts().rxAlive ? "ok" : "not seen");
+                  (unsigned long)Can::replies, (unsigned long)Can::timeouts, (unsigned long)Can::refused, Can::facts().rxAlive ? "high" : "stuck low", Can::testText());
       }
       int p = WiFi.softAPgetStationNum();
       if (p != phones) { phones = p; Log::line("phones connected: %d", p); }

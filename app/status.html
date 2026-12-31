@@ -14,7 +14,7 @@ td{padding:.5rem 0;border-top:1px solid #35302a}td:last-child{text-align:right;f
 const $ = i => document.getElementById(i);
 const ROWS = [['kbps', 'Listening at', ' kbps'], ['frames_s', 'Messages heard per second', ''], ['frames', 'Messages heard in total', ''], ['bus_errors', 'Unreadable signals', ''],
   ['replies', 'Answers to our requests', ''], ['timeouts', 'Requests without an answer', ''], ['refused', 'Requests refused', ''],
-  ['rx_alive', 'CAN board connected', ''], ['state', 'State', ''], ['up_s', 'Running for', ' s'], ['build', 'Firmware', '']];
+  ['self_test', 'Last CAN board self-test', ''], ['state', 'State', ''], ['up_s', 'Running for', ' s'], ['build', 'Firmware', '']];
 async function tick() {
   try {
     const s = await (await fetch('/status.json', {cache: 'no-store', signal: AbortSignal.timeout ? AbortSignal.timeout(3000) : undefined})).json();

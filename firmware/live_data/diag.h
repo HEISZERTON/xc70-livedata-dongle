@@ -5,11 +5,12 @@
 
 struct Facts {
   bool fault, reading, paused, otherTester;
-  bool rxAlive;           // the transceiver holds its output high, as it does when powered and wired
+  bool rxAlive;           // D22 is high between signals. A must, but no proof that the CAN board works
   uint32_t kbps;          // speed being listened at
   bool framesNow;         // clean frames in the last 2 s
   bool errorsNow;         // unreadable signals in the last 5 s
   bool repliesNow;        // answers in the last 2 s
+  bool testFailed;        // the last self-test on USB failed (remembered across power loss)
 };
 struct Verdict { const char *code, *title, *help; };
 
@@ -36,6 +37,9 @@ struct Diag {
     if (f.errorsNow)
       return {"garbled", "There is a signal on the CAN wires, but it can't be read",
               "One of the two CAN wires is probably loose or on the wrong pin, or the ground is missing. CAN-H goes to OBD2 pin 6, CAN-L to pin 14, GND to pins 4 and 5."};
+    if (f.testFailed)
+      return {"failed_test", "Nothing is heard, and the CAN board failed its last self-test",
+              "The fault is in the dongle, not the car. Check the CAN board's GND and 3V3 joints and that CAN-H and CAN-L don't touch, then run the self-test again over USB."};
     return {"silent", "Nothing is heard from the car",
             "Turn the ignition on. If it is on, CAN-H and CAN-L are swapped, not connected, or on the wrong pins: CAN-H goes to OBD2 pin 6, CAN-L to pin 14. Seen from the wire side, the plug's pin numbers are mirrored."};
   }

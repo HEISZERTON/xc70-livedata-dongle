@@ -18,6 +18,13 @@ static void wheels(Values &v, float a, float b, float c, float d, uint32_t t) {
 
 static int verdicts() {
   auto is = [](Facts f, const char *code) { return !strcmp(Diag::judge(f).code, code); };
+  {  // a failed self-test explains silence, but never hides something the dongle does hear
+    Facts t = {};
+    t.kbps = 500; t.rxAlive = true; t.testFailed = true;
+    CHECK(is(t, "failed_test"));
+    t.errorsNow = true; CHECK(is(t, "garbled"));
+    t.framesNow = true; CHECK(is(t, "checking"));
+  }
   Facts f = {};
   f.kbps = 500;
   CHECK(is(f, "no_transceiver"));
@@ -33,8 +40,8 @@ static int verdicts() {
   f.otherTester = true; CHECK(is(f, "other_tester"));
   f = {}; f.fault = f.rxAlive = true; CHECK(is(f, "fault"));
   // these strings go into JSON as they are, and the status reply has a fixed buffer
-  for (int bits = 0; bits < 256; bits++) for (uint32_t k : {125u, 250u, 500u}) {
-    Facts g = {!!(bits & 1), !!(bits & 2), !!(bits & 4), !!(bits & 8), !!(bits & 16), k, !!(bits & 32), !!(bits & 64), !!(bits & 128)};
+  for (int bits = 0; bits < 512; bits++) for (uint32_t k : {125u, 250u, 500u}) {
+    Facts g = {!!(bits & 1), !!(bits & 2), !!(bits & 4), !!(bits & 8), !!(bits & 16), k, !!(bits & 32), !!(bits & 64), !!(bits & 128), !!(bits & 256)};
     Verdict v = Diag::judge(g);
     CHECK(strlen(v.title) + strlen(v.help) < 420);
     for (const char *s : {v.title, v.help}) CHECK(!strpbrk(s, "\"\\\n"));
