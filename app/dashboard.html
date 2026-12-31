@@ -169,7 +169,7 @@ function save() { try { localStorage.setItem(KEY, JSON.stringify(L)); } catch (e
 const VAL = {}, HIST = {}, HN = 240;
 function put(obj) { const now = Date.now(); for (const k in obj) if (SIG[k]) VAL[k] = {v: obj[k], t: now}; }
 setInterval(() => { for (const k in VAL) if (SIG[k].kind === 'num') { const h = HIST[k] || (HIST[k] = []); h.push(VAL[k].v); if (h.length > HN) h.shift(); } }, 250);
-const fresh = k => VAL[k] && Date.now() - VAL[k].t < 3000;
+const fresh = k => !!VAL[k] && Date.now() - VAL[k].t < 3000;
 
 /* ---------- simulation ---------- */
 const RATIO = [3.52, 2.04, 1.40, 1.00, 0.75], SOL = {N:'00000', R:'00101', 1:'11100', 2:'00100', 3:'00110', 4:'00010', 5:'01010'};

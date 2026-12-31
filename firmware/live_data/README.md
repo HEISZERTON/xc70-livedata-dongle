@@ -14,6 +14,12 @@ python -m esptool --chip esp32 --port COM5 --baud 460800 write-flash 0x0 firmwar
 
 Use your own port. If it can't connect, hold the board's BOOT button while it tries. This also resets the Wi-Fi password.
 
+To update a dongle that already runs this firmware and keep its password, write only the app:
+
+```
+python -m esptool --chip esp32 --port COM5 --baud 460800 write-flash 0x10000 firmware/live_data/prebuilt/live_data_update.bin
+```
+
 To build it yourself: Arduino IDE, boards package "esp32 by Espressif" 3.x, board **ESP32 Dev Module**, open `live_data.ino`, Upload. No other libraries are needed. The prebuilt file was made with 3.3.13.
 
 ## Connect
