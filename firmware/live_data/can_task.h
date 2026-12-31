@@ -32,7 +32,7 @@ struct Can {
   inline static volatile bool paused = false, rawLog = false, otherTester = false;
   inline static volatile uint32_t lastTraffic = 0, heard = 0, replies = 0, timeouts = 0, refused = 0, busErrors = 0;
   inline static volatile uint32_t kbps = 500, lastFrame = 0, lastError = 0, lastReplyAt = 0, lastHigh = 0, framesPerSec = 0;
-  inline static volatile bool testWanted = false, holdWanted = false;
+  inline static volatile bool testWanted = false, holdWanted = false, fastWanted = false;
   inline static volatile uint32_t heardAt[3] = {}, errorsAt[3] = {};  // at 500, 250 and 125 kbps
   static int speedIndex() { return kbps == 500 ? 0 : kbps == 250 ? 1 : 2; }
   static const char *perSpeed(const volatile uint32_t *c, char *s, size_t cap) {
@@ -353,7 +353,8 @@ struct Can {
       checkHealth(now);
       measurePulses(now);
       if (testWanted) { testWanted = false; wiringTest(now); }
-      if (holdWanted) { holdWanted = false; holdTest(millis()); }
+      if (holdWanted) { holdWanted = false; holdTest(millis(), false); }
+      if (fastWanted) { fastWanted = false; holdTest(millis(), true); }
       handleCommands();
       now = millis();
       if (state == READING && !paused && !otherTester) poll(now);
@@ -487,7 +488,9 @@ struct Can {
   // Holds D21 low, then high, long enough to follow the signal with a meter. A low D21 blocks a CAN bus,
   // so this must never run in the car: USB console only, not when anything was heard since the start,
   // and it first watches D22 for 2 seconds.
-  static void holdTest(uint32_t now) {
+  // fast: 100 us low, 100 us high for a minute instead. Many 5 V CAN chips let go of the bus when D21 stays
+  // low for longer than about 0.3 ms, so a slow signal shows nothing there. A meter shows the average.
+  static void holdTest(uint32_t now, bool fast) {
     if (installed) { twai_stop(); twai_driver_uninstall(); installed = false; }
     gpio_reset_pin(TX); gpio_reset_pin(RX);
     gpio_set_direction(RX, GPIO_MODE_INPUT);
@@ -503,7 +506,15 @@ struct Can {
     }
     if (!quiet) Log::say("hold: not started, there is something on the CAN wires. Unplug the dongle from the car and reset it first.");
     else {
-      for (int level = 0; level < 2; level++) {
+      if (fast) {
+        Log::say("hold: D21 is switching FAST for 60 seconds, measure now");
+        for (uint32_t t = millis(); millis() - t < 60000; delay(1))
+          for (uint32_t u = micros(); micros() - u < 50000;) {
+            gpio_set_level(TX, 0); delayMicroseconds(100);
+            gpio_set_level(TX, 1); delayMicroseconds(100);
+          }
+      }
+      for (int level = 0; !fast && level < 2; level++) {
         gpio_set_level(TX, level);
         Log::say("hold: D21 is %s for 20 seconds, measure now", level ? "HIGH" : "LOW");
         delay(20000);

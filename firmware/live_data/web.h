@@ -12,7 +12,7 @@
 #include "web_assets.h"
 
 struct App {
-  static constexpr const char *BUILD = "9";
+  static constexpr const char *BUILD = "10";
   static constexpr const char *SSID = "XC70-dongle";
   static constexpr uint32_t SLEEP_AFTER_MS = 10 * 60 * 1000;  // bus quiet and no phone connected
   static constexpr uint32_t SLEEP_CHECK_S = 5;                // then look for traffic this often
@@ -211,8 +211,9 @@ struct App {
       else if (!strcmp(line, "l")) { Log::readAll([](const char *p, size_t n) { Serial.write((const uint8_t *)p, n); return true; }); Serial.println("# end of log"); }
       else if (!strcmp(line, "t")) Can::testWanted = true;
       else if (!strcmp(line, "h")) Can::holdWanted = true;
+      else if (!strcmp(line, "f")) Can::fastWanted = true;
       else if (!strncmp(line, "p ", 2)) setPassword(line + 2);
-      else Serial.println("# r = show requests and replies, s = status, w = Wi-Fi details, t = test the CAN board's wiring (not in the car), h = hold D21 low then high for 20 s each, to measure (never in the car), l = print the saved log, p <new password> = change the Wi-Fi password");
+      else Serial.println("# r = show requests and replies, s = status, w = Wi-Fi details, t = test the CAN board's wiring (not in the car), h = hold D21 low then high for 20 s each, to measure, f = switch D21 fast for 60 s (h and f never in the car), l = print the saved log, p <new password> = change the Wi-Fi password");
     }
   }
   static void setPassword(const char *s) {

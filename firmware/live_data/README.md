@@ -49,7 +49,7 @@ The dongle keeps a log in its own flash that survives losing power: status chang
 
 ## Serial commands (115200 baud)
 
-`s` status, `w` Wi-Fi details, `p <password>` change the password, `t` test the CAN board's wiring, `h` hold D21 low and then high for 20 seconds each so you can follow the signal with a meter (never in the car: it would block the bus), `l` print the saved log, `r` show every request and reply. For a first test in the car, `r` is the log to save.
+`s` status, `w` Wi-Fi details, `p <password>` change the password, `t` test the CAN board's wiring, `h` hold D21 low and then high for 20 seconds each so you can follow the signal with a meter and `f` switch it fast for 60 seconds (never in the car: both would block the bus), `l` print the saved log, `r` show every request and reply. For a first test in the car, `r` is the log to save.
 
 ## Files
 
