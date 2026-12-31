@@ -1,0 +1,48 @@
+# live_data: the dongle's firmware
+
+Reads the values in `app/signals.json` over high-speed CAN and serves the dashboard and live feed (`app/FEED.md`) on the dongle's own Wi-Fi.
+
+**Status:** compiled, and the requests, decoding and scheduling are tested on a PC against `signals.json`. **Not yet tested in a car.**
+
+## Load it
+
+Unplug the dongle from the car first. With the ESP32 on USB and `pip install esptool`:
+
+```
+python -m esptool --chip esp32 --port COM5 --baud 460800 write-flash 0x0 firmware/live_data/prebuilt/live_data.bin
+```
+
+Use your own port. If it can't connect, hold the board's BOOT button while it tries. This also resets the Wi-Fi password.
+
+To build it yourself: Arduino IDE, boards package "esp32 by Espressif" 3.x, board **ESP32 Dev Module**, open `live_data.ino`, Upload. No other libraries are needed. The prebuilt file was made with 3.3.13.
+
+## Connect
+
+1. Open a serial monitor at 115200 baud and reset the board. It prints the Wi-Fi name (`XC70-dongle`) and a password it made up on its first start. `p <new password>` changes it.
+2. Join that Wi-Fi on the phone. If the phone says there's no internet, choose to stay connected.
+3. Open `http://192.168.4.1`.
+
+## What it sends to the car
+
+- Read requests, at the rates in `signals.json`, and the two reset commands when they're tapped twice in the dashboard. Nothing else.
+- It starts listen-only. It only starts asking after half a second of car traffic with no bus errors, so a wrong speed or swapped CAN wires means it stays silent.
+- It stops when the bus goes quiet for 3 seconds, on bus errors, and for 30 seconds after another scan tool's last request. If the modules don't answer, it asks only once every 3 seconds, then every 10.
+- The reset commands are refused unless all four wheel speeds were read within the last second and are under 1 km/h.
+- With no bus traffic and no phone connected for 10 minutes it goes into deep sleep, and looks for traffic every 5 seconds. On the bench, press the board's EN/RST button to wake it. The transceiver and buck converter still draw some current, so unplug it if the car will stand for days.
+
+## Serial commands (115200 baud)
+
+`s` status, `w` Wi-Fi details, `p <password>` change the password, `r` show every request and reply. For a first test in the car, `r` is the log to save.
+
+## Files
+
+| File | What it is |
+|---|---|
+| `volvo.h` | Requests, reply joining, decoding, scheduling. Plain C++, tested by `python firmware/tests/test_volvo.py` |
+| `can_task.h` | The CAN bus and its safety rules |
+| `web.h` | Wi-Fi, web server, serial console, sleep |
+| `web_assets.h` | The packed dashboard and signal list. Run `python firmware/live_data/make_web_assets.py` after changing `app/` |
+
+One difference from volvo-ddd: it drops the last byte of replies that span two frames, which affects the rear left wheel speed and the Haldex solenoid current. This firmware keeps it.
+
+GPL-3.0, derived from [vtl/volvo-ddd](https://github.com/vtl/volvo-ddd).

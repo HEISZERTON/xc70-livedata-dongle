@@ -43,6 +43,8 @@ The dongle does it and answers `{"ack": "sri_reset", "ok": true}`, or `{"ack": "
 | `tcm_adapt_reset` | Resets the AW55 gearbox's learned shift adaptation | `CB 6E B2 50 00 00 00 00` |
 | `poll_pause` | Pauses or resumes all requests from the dongle (for when another scan tool is plugged in) | none |
 
+`poll_pause` also answers with `"paused": true` or `false`. Car commands are only accepted from the dongle's own page or from an app that sends no `Origin` header.
+
 Both car commands are sent once, exactly as volvo-ddd sends them. The firmware must refuse them unless the car is stopped (every wheel speed under 1 km/h); the dashboard also asks for a second tap and won't send them while moving.
 
 volvo-ddd's README also lists "reset crash mode", but its code has no such command, so it isn't here. Its other buttons (raising the navigation screen, the rear-seat screens) work through wires to those screens, not CAN.
@@ -86,6 +88,7 @@ If the fast values still lag in the car, the first thing to try is dropping some
 
 1. Edit `app/signals.json`.
 2. Run `python app/embed_signals.py`. It copies the list into `dashboard.html`, so the dashboard stays a single file the ESP32 can serve.
+3. Update the tables in `firmware/live_data/volvo.h`, run `python firmware/tests/test_volvo.py` (it fails if the two differ), then `python firmware/live_data/make_web_assets.py`, and rebuild the firmware.
 
 ## Layouts
 

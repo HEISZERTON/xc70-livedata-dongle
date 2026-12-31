@@ -425,7 +425,7 @@ function actions() {
         clearTimeout(armed); armed = 0; b.classList.remove('arm'); b.disabled = true; b.textContent = 'Sending…';
         const res = await send(a.id);
         b.disabled = false;
-        if (a.local && res.ok) polling = !polling;
+        if (a.local && res.ok) polling = 'paused' in res ? !res.paused : !polling;
         b.textContent = a.local ? (polling ? 'Pause reading' : 'Resume reading') : a.name;
         m.textContent = !res.ok ? (res.err || 'It did not work.') : res.sim ? 'Simulated: nothing was sent to the car.' : a.local ? (polling ? 'Reading again.' : 'Paused. Nothing is sent on the bus.') : 'Sent.';
       };

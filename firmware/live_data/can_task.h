@@ -1,0 +1,268 @@
+// Everything that touches the CAN bus. Runs in its own task.
+#pragma once
+#include <Arduino.h>
+#include "driver/twai.h"
+#include "volvo.h"
+
+enum Cmd : uint8_t { CMD_SRI, CMD_ADAPT, CMD_PAUSE, CMD_COUNT };
+static const char *const CMD_NAME[CMD_COUNT] = {"sri_reset", "tcm_adapt_reset", "poll_pause"};
+
+struct CmdMsg { Cmd cmd; int fd; };
+struct AckMsg { Cmd cmd; int fd; bool ok; bool paused; const char *err; };
+
+struct Can {
+  static constexpr gpio_num_t TX = GPIO_NUM_21, RX = GPIO_NUM_22;
+  static constexpr uint32_t MIN_GAP_MS = 3;          // between two requests
+  static constexpr uint32_t QUIET_MS = 3000;         // no traffic for this long: the car is going to sleep
+  static constexpr uint32_t OTHER_TESTER_MS = 30000; // stay quiet this long after another scan tool spoke
+
+  enum State : uint8_t { LISTENING, READING, FAULT };
+
+  // shared with the web side, guarded by lock
+  inline static SemaphoreHandle_t lock = nullptr;
+  inline static Values values;
+  inline static QueueHandle_t cmds = nullptr, acks = nullptr;
+  // plain words written by this task only
+  inline static volatile State state = LISTENING;
+  inline static volatile bool paused = false, rawLog = false, otherTester = false;
+  inline static volatile uint32_t lastTraffic = 0, heard = 0, replies = 0, timeouts = 0, refused = 0, busErrors = 0;
+
+  inline static Scheduler sched;
+  inline static Reassembler rx[MOD_COUNT];
+  inline static int rxReq[MOD_COUNT] = {-1, -1, -1};
+  inline static bool installed = false;
+  inline static uint32_t modeSince = 0, cleanSince = 0, cleanFrames = 0, errBase = 0;
+  inline static uint32_t lastSend = 0, lastReply = 0, activeSince = 0, otherTesterAt = 0, faultAt = 0;
+  inline static int lastSent = -1, strikes = 0;
+
+  static bool begin(twai_mode_t mode) {
+    if (installed) { twai_stop(); twai_driver_uninstall(); installed = false; }
+    twai_general_config_t g = TWAI_GENERAL_CONFIG_DEFAULT(TX, RX, mode);
+    g.rx_queue_len = 256;
+    g.tx_queue_len = 2;
+    g.alerts_enabled = TWAI_ALERT_TX_SUCCESS | TWAI_ALERT_TX_FAILED;
+    twai_timing_config_t t = TWAI_TIMING_CONFIG_500KBITS();
+    twai_filter_config_t f = TWAI_FILTER_CONFIG_ACCEPT_ALL();
+    if (twai_driver_install(&g, &t, &f) != ESP_OK) return false;
+    installed = true;
+    return twai_start() == ESP_OK;
+  }
+
+  static void listen(uint32_t now) {
+    if (!begin(TWAI_MODE_LISTEN_ONLY)) { state = FAULT; faultAt = now; return; }
+    state = LISTENING;
+    cleanFrames = 0; cleanSince = now; errBase = 0;
+  }
+
+  static void startReading(uint32_t now) {
+    if (!begin(TWAI_MODE_NORMAL)) { state = FAULT; faultAt = now; return; }
+    state = READING;
+    activeSince = lastReply = now;
+    lastTraffic = now;
+    sched.reset(now);
+    for (int m = 0; m < MOD_COUNT; m++) { rx[m].active = false; rxReq[m] = -1; }
+  }
+
+  static bool transmit(const uint8_t *data) {
+    twai_message_t m = {};
+    m.identifier = TESTER_ID;
+    m.extd = 1;
+    m.ss = 1;  // single shot: never hammer the bus with automatic repeats
+    m.data_length_code = 8;
+    memcpy(m.data, data, 8);
+    logFrame('>', m);
+    return twai_transmit(&m, 0) == ESP_OK;
+  }
+
+  static void logFrame(char dir, const twai_message_t &m) {
+    if (!rawLog) return;
+    char s[48];
+    int n = snprintf(s, sizeof s, "%lu %c %08lX#", (unsigned long)millis(), dir, (unsigned long)m.identifier);
+    for (int i = 0; i < m.data_length_code && i < 8; i++) n += snprintf(s + n, sizeof s - n, "%02X", m.data[i]);
+    if (Serial.availableForWrite() > n + 2) Serial.println(s);  // drop log lines rather than stall the bus
+  }
+
+  static void onFrame(const twai_message_t &m, uint32_t now) {
+    heard = heard + 1;
+    if (m.extd && m.identifier == TESTER_ID) {  // our own frames don't come back, so this is another tool
+      if (!otherTester) Serial.println("# another scan tool is on the bus: not sending for 30 s after it stops");
+      otherTester = true; otherTesterAt = now;
+      logFrame('<', m);
+      return;
+    }
+    int mod = m.extd ? Volvo::modByReplyId(m.identifier) : -1;
+    if (mod < 0) { lastTraffic = now; return; }  // only the car's own traffic counts as "awake"
+    logFrame('<', m);
+    if (m.rtr || m.data_length_code != 8) return;
+
+    const uint8_t *d = m.data;
+    if (d[0] & 0x80) {
+      rxReq[mod] = -1;
+      int asked = sched.inFlight[mod];
+      if (d[2] == 0x7F && asked >= 0) { refused = refused + 1; sched.missed(asked, now); rx[mod].active = false; return; }
+      rxReq[mod] = Volvo::matchReply(mod, d);
+    }
+    if (rx[mod].feed(d, 8) && rxReq[mod] >= 0) {
+      int r = rxReq[mod];
+      rxReq[mod] = -1;
+      if (rx[mod].len < REQ[r].need) return;  // cut short: better no value than a wrong one
+      replies = replies + 1;
+      lastReply = now;
+      sched.answered(r);
+      xSemaphoreTake(lock, portMAX_DELAY);
+      Volvo::decode(r, rx[mod].buf, values, now);
+      xSemaphoreGive(lock);
+    }
+  }
+
+  static void drain() {
+    twai_message_t m;
+    while (twai_receive(&m, 0) == ESP_OK) onFrame(m, millis());
+  }
+
+  // Sends a car command once and waits until the bus took it.
+  static const char *sendCommand(Cmd c) {
+    if (state != READING) return "The car isn't awake. Turn the ignition on.";
+    if (paused) return "Reading is paused, so the dongle can't tell that the car is stopped. Resume first.";
+    if (otherTester) return "Another scan tool is using the bus.";
+    static const uint8_t FRAME[2][8] = {{0xCB, 0x51, 0xB2, 0x01}, {0xCB, 0x6E, 0xB2, 0x50}};
+    uint32_t a;
+    for (int i = 0; i < 20; i++) {  // let a read request that's still going out finish first
+      twai_status_info_t s;
+      if (twai_get_status_info(&s) == ESP_OK && s.msgs_to_tx == 0) break;
+      delay(1);
+    }
+    twai_read_alerts(&a, 0);
+    for (int attempt = 0; attempt < 3; attempt++) {  // a repeat only follows a frame that did not get out
+      drain();
+      if (!Volvo::stopped(values, millis())) return "Only works at a standstill, with the ignition on.";
+      if (!transmit(FRAME[c])) return "The CAN bus is busy. Try again.";
+      if (twai_read_alerts(&a, pdMS_TO_TICKS(100)) != ESP_OK) return "No confirmation from the CAN bus.";
+      if (a & TWAI_ALERT_TX_SUCCESS) return nullptr;
+    }
+    return "The CAN bus didn't take the command. Try again.";
+  }
+
+  static void handleCommands() {
+    CmdMsg c;
+    if (xQueueReceive(cmds, &c, 0) != pdTRUE) return;
+    AckMsg a = {c.cmd, c.fd, true, false, nullptr};
+    if (c.cmd == CMD_PAUSE) {
+      paused = !paused;
+    } else {
+      a.err = sendCommand(c.cmd);
+      a.ok = !a.err;
+      lastSent = -1;
+      Serial.printf("# command %s: %s\n", CMD_NAME[c.cmd], a.ok ? "sent" : a.err);
+    }
+    a.paused = paused;
+    xQueueSend(acks, &a, 0);
+  }
+
+  static void checkHealth(uint32_t now) {
+    static uint32_t at = 0;
+    if (now - at < 250) return;
+    at = now;
+    twai_status_info_t s;
+    if (!installed || twai_get_status_info(&s) != ESP_OK) return;
+    busErrors = s.bus_error_count;
+
+    if (state == LISTENING) {
+      // half a second of steady traffic without one bus error means right speed and good wiring
+      if (s.bus_error_count != errBase) { errBase = s.bus_error_count; cleanFrames = heard; cleanSince = now; }
+      if (!cleanFrames) { cleanFrames = heard; cleanSince = now; }
+      if (now - cleanSince >= 500) {
+        if (heard - cleanFrames >= 20 && now - lastTraffic < 500 && !otherTester) startReading(now);
+        else { cleanFrames = heard; cleanSince = now; }
+      }
+    } else if (state == READING) {
+      if (s.state != TWAI_STATE_RUNNING || s.tx_error_counter >= 96 || s.rx_error_counter >= 96) {
+        strikes++;
+        Serial.printf("# bus errors (tx %lu, rx %lu): stopped sending\n", (unsigned long)s.tx_error_counter, (unsigned long)s.rx_error_counter);
+        state = FAULT; faultAt = now;
+        twai_stop(); twai_driver_uninstall(); installed = false;
+      } else if (now - lastTraffic > QUIET_MS) {
+        listen(now);
+      } else if (now - activeSince > 60000) {
+        strikes = 0;
+      }
+    }
+  }
+
+  static void poll(uint32_t now) {
+    uint32_t a = 0;
+    if (twai_read_alerts(&a, 0) == ESP_OK && (a & TWAI_ALERT_TX_FAILED) && !(a & TWAI_ALERT_TX_SUCCESS) && lastSent >= 0) {
+      sched.notSent(lastSent, now);
+      lastSent = -1;
+    }
+    for (int m = 0; m < MOD_COUNT; m++)
+      if (sched.inFlight[m] >= 0 && now - sched.sentAt[m] > REPLY_TIMEOUT_MS) timeouts = timeouts + 1;
+    sched.expire(now);
+    // Nobody answers (ignition off, but the bus is still awake): only knock now and then, so the
+    // dongle doesn't keep the car from going to sleep.
+    uint32_t silent = now - lastReply, gap = silent > 60000 ? 10000 : silent > 5000 ? 3000 : MIN_GAP_MS;
+    if (now - lastSend < gap) return;
+    int r = silent > 5000 ? knock() : sched.next(now);
+    if (r < 0) return;
+    uint8_t d[8];
+    Volvo::buildRequest(r, d);
+    lastSend = now;
+    if (transmit(d)) { sched.sent(r, now); lastSent = r; }
+  }
+
+  static int knock() {  // one request per module in turn
+    static int i = 0;
+    static const uint8_t R[] = {R_rpm, R_selector, R_wheel_fl};
+    int r = R[i++ % 3];
+    return sched.inFlight[REQ[r].mod] < 0 ? r : -1;
+  }
+
+  static void countRate(uint32_t now) {
+    static uint32_t at = 0, last = 0;
+    if (now - at < 1000) return;
+    uint32_t n = replies;
+    xSemaphoreTake(lock, portMAX_DELAY);
+    values.set(V_can_rate, (n - last) * 1000.0f / (now - at), now);
+    xSemaphoreGive(lock);
+    at = now; last = n;
+  }
+
+  static void task(void *) {
+    listen(millis());
+    for (;;) {
+      twai_message_t m;
+      if (installed) {
+        if (twai_receive(&m, 1) == ESP_OK) { onFrame(m, millis()); drain(); }
+      } else {
+        delay(20);
+      }
+      uint32_t now = millis();
+      if (otherTester && now - otherTesterAt > OTHER_TESTER_MS) otherTester = false;
+      checkHealth(now);
+      handleCommands();
+      now = millis();
+      if (state == READING && !paused && !otherTester) poll(now);
+      if (state == FAULT && now - faultAt > 5000UL * min(strikes + 1, 12)) listen(now);
+      countRate(now);
+    }
+  }
+
+  static void start() {
+    lock = xSemaphoreCreateMutex();
+    cmds = xQueueCreate(4, sizeof(CmdMsg));
+    acks = xQueueCreate(4, sizeof(AckMsg));
+    lastTraffic = millis();
+    xTaskCreatePinnedToCore(task, "can", 6144, nullptr, 10, nullptr, 1);
+  }
+
+  // Milliseconds since t. Never negative: another task may have moved t on after now was read.
+  static uint32_t since(uint32_t t, uint32_t now) { return max((int32_t)(now - t), (int32_t)0); }
+
+  static const char *describe() {
+    if (state == FAULT) return "bus errors, waiting before trying again";
+    if (state == LISTENING) return since(lastTraffic, millis()) < 1000 ? "listening, checking the bus" : "listening, the car's bus is quiet";
+    if (paused) return "paused";
+    if (otherTester) return "waiting for another scan tool";
+    return since(lastReply, millis()) < 1000 ? "reading" : "asking, no answer (ignition off?)";
+  }
+};
