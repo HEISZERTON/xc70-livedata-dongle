@@ -349,21 +349,43 @@ struct Can {
     uint32_t t = micros();
     while (!gpio_get_level(TX) && micros() - t < 2000) {}
     uint32_t rise = micros() - t;
-    gpio_set_pull_mode(TX, GPIO_PULLDOWN_ONLY); delay(2);
-    bool txDriven = gpio_get_level(TX);  // high against our pull-down: an output is connected here
-    gpio_set_pull_mode(TX, GPIO_FLOATING);
+    // Can we pull each line low at all? If not, it is stuck to 3V3. Weakest drive, 20 us at a time.
+    // And if D21 follows D22, the two wires are swapped.
+    auto pulse = [](gpio_num_t out, gpio_num_t in, bool &wentLow) {
+      int n = 0;
+      wentLow = true;
+      gpio_set_drive_capability(out, GPIO_DRIVE_CAP_0);
+      for (int i = 0; i < 20; i++) {
+        gpio_set_level(out, 0);
+        gpio_set_direction(out, GPIO_MODE_INPUT_OUTPUT);
+        delayMicroseconds(20);
+        wentLow &= !gpio_get_level(out);
+        bool lo = !gpio_get_level(in);
+        gpio_set_direction(out, GPIO_MODE_INPUT);
+        delayMicroseconds(200);
+        n += lo && gpio_get_level(in);
+      }
+      gpio_set_drive_capability(out, GPIO_DRIVE_CAP_DEFAULT);
+      return n;
+    };
+    gpio_set_pull_mode(TX, GPIO_PULLUP_ONLY);
+    gpio_set_pull_mode(RX, GPIO_PULLUP_ONLY);
+    bool low21, low22;
+    int forward = pulse(TX, RX, low21), swapped = pulse(RX, TX, low22);
+    gpio_set_pull_mode(RX, GPIO_PULLDOWN_ONLY);
     // Hold D21 low: a CAN board without 3V3 lives off D21 for a moment, then D22 drops.
     int highMs = 0;
-    if (!txDriven) {
+    if (low21) {
       gpio_set_level(TX, 0);
       gpio_set_direction(TX, GPIO_MODE_OUTPUT);
       while (highMs < 50 && gpio_get_level(RX)) { delay(1); highMs++; }
       gpio_set_level(TX, 1);
     }
-    Log::say("test: D21 climbs back in %lu us, D21 driven from outside: %s, D22 stays high for %d ms",
-                  (unsigned long)rise, txDriven ? "yes" : "no", highMs);
+    Log::say("test: D21 climbs back in %lu us, D22 follows D21 %d/20, D21 follows D22 %d/20, D21 can go low: %s, D22 can go low: %s, D22 stays high for %d ms",
+             (unsigned long)rise, forward, swapped, low21 ? "yes" : "no", low22 ? "yes" : "no", highMs);
     if (followed == 20) Log::say("test: PASS, the ESP32 and the CAN board are wired correctly. This does not check the wires to the OBD2 plug.");
-    else if (txDriven) Log::say("test: FAIL, D21 is on an output of the CAN board (CRX/RXD) or on a power wire. CTX and CRX may be swapped.");
+    else if (swapped == 20) Log::say("test: FAIL, the two signal wires are swapped: CTX must go to D21 and CRX to D22.");
+    else if (!low21) Log::say("test: FAIL, D21 is held high. Its wire touches 3V3 or another output.");
     else if (!idleHigh) Log::say("test: FAIL, nothing on D22. Check the CAN board's 3V3 and GND, and CRX/RXD to D22.");
     else if (followed) Log::say("test: FAIL, it works only some of the time. Look for a loose wire or a bad solder joint.");
     else if (rise > 100) Log::say("test: FAIL, D21 doesn't seem to be connected to the CAN board. Check CTX/TXD to D21.");
