@@ -12,7 +12,7 @@
 #include "web_assets.h"
 
 struct App {
-  static constexpr const char *BUILD = "6";
+  static constexpr const char *BUILD = "7";
   static constexpr const char *SSID = "XC70-dongle";
   static constexpr uint32_t SLEEP_AFTER_MS = 10 * 60 * 1000;  // bus quiet and no phone connected
   static constexpr uint32_t SLEEP_CHECK_S = 5;                // then look for traffic this often
@@ -36,11 +36,12 @@ struct App {
   static esp_err_t onStatusPage(httpd_req_t *r) { return sendGz(r, "text/html; charset=utf-8", STATUS_GZ, sizeof STATUS_GZ); }
   static int statusJson(char *b, size_t cap) {
     Verdict v = Diag::judge(Can::facts());
+    char h[64], e[64];
     int n = snprintf(b, cap,
       "{\"code\":\"%s\",\"title\":\"%s\",\"help\":\"%s\",\"state\":\"%s\",\"kbps\":%lu,\"frames\":%lu,\"frames_s\":%lu,"
-      "\"bus_errors\":%lu,\"replies\":%lu,\"timeouts\":%lu,\"refused\":%lu,\"rx_alive\":%s,\"self_test\":\"%s\",\"up_s\":%lu,\"build\":\"%s\"}",
+      "\"heard_at\":\"%s\",\"errors_at\":\"%s\",\"bus_errors\":%lu,\"replies\":%lu,\"timeouts\":%lu,\"refused\":%lu,\"rx_alive\":%s,\"self_test\":\"%s\",\"up_s\":%lu,\"build\":\"%s\"}",
       v.code, v.title, v.help, Can::describe(), (unsigned long)Can::kbps, (unsigned long)Can::heard, (unsigned long)Can::framesPerSec,
-      (unsigned long)Can::busErrors, (unsigned long)Can::replies, (unsigned long)Can::timeouts, (unsigned long)Can::refused,
+      Can::perSpeed(Can::heardAt, h, sizeof h), Can::perSpeed(Can::errorsAt, e, sizeof e), (unsigned long)Can::busErrors, (unsigned long)Can::replies, (unsigned long)Can::timeouts, (unsigned long)Can::refused,
       Can::facts().rxAlive ? "true" : "false", Can::testText(), (unsigned long)(millis() / 1000), BUILD);
     return n > 0 && (size_t)n < cap ? n : 0;
   }
@@ -52,7 +53,7 @@ struct App {
     return ok ? httpd_resp_send_chunk(r, nullptr, 0) : ESP_FAIL;
   }
   static esp_err_t onStatus(httpd_req_t *r) {
-    static char buf[1100];
+    static char buf[1300];
     int n = statusJson(buf, sizeof buf);
     httpd_resp_set_type(r, "application/json");
     httpd_resp_set_hdr(r, "Cache-Control", "no-store");
@@ -275,6 +276,8 @@ struct App {
         Log::line("%lu kbps, heard %lu (%lu/s), unreadable %lu, answers %lu, no answer %lu, refused %lu, D22 %s, last self-test %s",
                   (unsigned long)Can::kbps, (unsigned long)Can::heard, (unsigned long)Can::framesPerSec, (unsigned long)Can::busErrors,
                   (unsigned long)Can::replies, (unsigned long)Can::timeouts, (unsigned long)Can::refused, Can::facts().rxAlive ? "high" : "stuck low", Can::testText());
+        char h[64], e[64];
+        if (sum) Log::line("heard at %s | unreadable at %s", Can::perSpeed(Can::heardAt, h, sizeof h), Can::perSpeed(Can::errorsAt, e, sizeof e));
       }
       int p = WiFi.softAPgetStationNum();
       if (p != phones) { phones = p; Log::line("phones connected: %d", p); }

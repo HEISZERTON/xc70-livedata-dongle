@@ -4,6 +4,7 @@
 #include <Preferences.h>
 #include "driver/twai.h"
 #include "driver/gpio.h"
+#include "soc/gpio_reg.h"
 #include "volvo.h"
 #include "diag.h"
 #include "log.h"
@@ -32,6 +33,12 @@ struct Can {
   inline static volatile uint32_t lastTraffic = 0, heard = 0, replies = 0, timeouts = 0, refused = 0, busErrors = 0;
   inline static volatile uint32_t kbps = 500, lastFrame = 0, lastError = 0, lastReplyAt = 0, lastHigh = 0, framesPerSec = 0;
   inline static volatile bool testWanted = false;
+  inline static volatile uint32_t heardAt[3] = {}, errorsAt[3] = {};  // at 500, 250 and 125 kbps
+  static int speedIndex() { return kbps == 500 ? 0 : kbps == 250 ? 1 : 2; }
+  static const char *perSpeed(const volatile uint32_t *c, char *s, size_t cap) {
+    snprintf(s, cap, "500 kbps: %lu, 250: %lu, 125: %lu", (unsigned long)c[0], (unsigned long)c[1], (unsigned long)c[2]);
+    return s;
+  }
   enum TestResult : uint8_t { TEST_NONE, TEST_PASS, TEST_FAIL };
   inline static volatile uint8_t lastTest = TEST_NONE;  // kept in flash until the next test
 
@@ -105,7 +112,8 @@ struct Can {
     return twai_transmit(&m, 0) == ESP_OK;
   }
 
-  // The saved log gets the first requests and replies, and the first sight of each ID the car sends.
+  static constexpr uint32_t FIRST_FRAMES = 40;  // this many go into the saved log whole, with their speed
+  // After that, the saved log gets the first requests and replies, and the first sight of each ID the car sends.
   static void noteId(const twai_message_t &m) {
     static uint32_t seen[48];
     static int n = 0;
@@ -113,6 +121,7 @@ struct Can {
     for (int i = 0; i < n; i++) if (seen[i] == id) return;
     if (n == 48) return;
     seen[n++] = id;
+    if (heard <= FIRST_FRAMES) return;  // already in the log
     char s[48];
     frameText('*', m, s, sizeof s);
     Log::line("%lu kbps %s", (unsigned long)kbps, s);
@@ -139,7 +148,13 @@ struct Can {
 
   static void onFrame(const twai_message_t &m, uint32_t now) {
     heard = heard + 1;
+    heardAt[speedIndex()] = heardAt[speedIndex()] + 1;
     lastFrame = now;
+    if (heard <= FIRST_FRAMES) {
+      char s[48];
+      frameText('*', m, s, sizeof s);
+      Log::line("%lu kbps %s", (unsigned long)kbps, s);
+    }
     if (m.extd && m.identifier == TESTER_ID) {  // our own frames don't come back, so this is another tool
       if (!otherTester) Log::say("another scan tool is on the bus: not sending for 30 s after it stops");
       otherTester = true; otherTesterAt = now;
@@ -222,7 +237,7 @@ struct Can {
     at = now;
     twai_status_info_t s;
     if (!installed || twai_get_status_info(&s) != ESP_OK) return;
-    if (s.bus_error_count != seenErrors) { busErrors = busErrors + (s.bus_error_count - seenErrors); seenErrors = s.bus_error_count; lastError = now; }
+    if (s.bus_error_count != seenErrors) { busErrors = busErrors + (s.bus_error_count - seenErrors); errorsAt[speedIndex()] = errorsAt[speedIndex()] + (s.bus_error_count - seenErrors); seenErrors = s.bus_error_count; lastError = now; }
 
     if (state == LISTENING) {
       // half a second of steady traffic without one bus error means right speed and good wiring
@@ -233,10 +248,11 @@ struct Can {
         else { cleanFrames = heard; cleanSince = now; }
       }
       // Something is there but unreadable: listen at the other speeds Volvo uses, only to say so on the
-      // status page. The dongle never sends at them.
-      if (state == LISTENING && now - speedSince > 3000 && now - lastFrame > 3000) {
+      // status page. The dongle never sends at them. 500 is by far the likeliest, so it gets most of the
+      // time, and all of it once two messages came in at 500: then the speed is right and the wiring isn't.
+      if (state == LISTENING && now - speedSince > (kbps == 500 ? 10000u : 3000u) && now - lastFrame > 3000) {
         if (kbps != 500) listen(now, kbps == 250 ? 125 : 500);
-        else if (lastError && now - lastError < 1000 && since(lastHigh, now) < 1000) listen(now, 250);
+        else if (heardAt[0] < 2 && lastError && now - lastError < 1000 && since(lastHigh, now) < 1000) listen(now, 250);
       }
     } else if (state == READING) {
       if (s.state != TWAI_STATE_RUNNING || s.tx_error_counter >= 96 || s.rx_error_counter >= 96) {
@@ -250,6 +266,35 @@ struct Can {
         strikes = 0;
       }
     }
+  }
+
+  // Something unreadable is on the wires: measure its pulses for a few milliseconds, for the log.
+  // Only watches D22. A few times per power-up, so the log doesn't fill.
+  static void measurePulses(uint32_t now) {
+    static uint32_t at = 0;
+    static int done = 0;
+    if (state != LISTENING || done >= 12 || !lastError || since(lastError, now) > 300 || (done && now - at < 8000)) return;
+    static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
+    static uint32_t len[600];
+    const uint32_t mhz = getCpuFrequencyMhz(), limit = 6000 * mhz, bit = 1u << RX;
+    int n = 0;
+    portENTER_CRITICAL(&mux);  // an interrupt in the middle would look like a long pulse
+    uint32_t start = ESP.getCycleCount(), edge = start, was = REG_READ(GPIO_IN_REG) & bit, first = was;
+    while (n < 600) {
+      uint32_t v = REG_READ(GPIO_IN_REG) & bit, t = ESP.getCycleCount();
+      if (v != was) { len[n++] = t - edge; edge = t; was = v; }
+      if (t - start > limit) break;
+    }
+    portEXIT_CRITICAL(&mux);
+    if (n < 20) return;
+    at = now; done++;
+    Pulses p;
+    for (int i = 1; i < n; i++) p.add(((i & 1) != 0) == (first != 0), len[i] * 1000ull / mhz);  // the first one was cut off
+    char s[260];
+    Pulses::text(p.low, s, sizeof s);
+    Log::line("D22 low for us:count %s", s);
+    Pulses::text(p.high, s, sizeof s);
+    Log::line("D22 high for us:count %s", s);
   }
 
   static void poll(uint32_t now) {
@@ -306,6 +351,7 @@ struct Can {
       if (otherTester && now - otherTesterAt > OTHER_TESTER_MS) otherTester = false;
       if (gpio_get_level(RX)) lastHigh = now;
       checkHealth(now);
+      measurePulses(now);
       if (testWanted) { testWanted = false; wiringTest(now); }
       handleCommands();
       now = millis();

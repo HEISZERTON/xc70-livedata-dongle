@@ -2,6 +2,7 @@
 // No Arduino code in here: tested on a PC by firmware/tests.
 #pragma once
 #include <stdint.h>
+#include <stdio.h>
 
 struct Facts {
   bool fault, reading, paused, otherTester;
@@ -11,6 +12,29 @@ struct Facts {
   bool errorsNow;         // unreadable signals in the last 5 s
   bool repliesNow;        // answers in the last 2 s
   bool testFailed;        // the last self-test on USB failed (remembered across power loss)
+};
+// How long the signal on D22 stays low and high. On a healthy 500 kbps bus every length is close to a
+// multiple of 2 us. Other lengths show what is wrong: all low ones too short or too long means a bad ground
+// or one CAN wire missing, a scatter means noise, multiples of 8 us mean the 125 kbps bus.
+struct Pulses {
+  static constexpr int N = 25;  // steps of half a microsecond, the last one is "12 us and longer"
+  uint16_t low[N] = {}, high[N] = {};
+  int total = 0;
+  void add(bool isLow, uint32_t ns) {
+    uint32_t i = (ns + 250) / 500;
+    (isLow ? low : high)[i < N ? i : N - 1]++;
+    total++;
+  }
+  static int text(const uint16_t *h, char *s, size_t cap) {  // "2.0:31 4.0:12 12+:9"
+    int n = 0;
+    s[0] = 0;
+    for (int i = 0; i < N && n < (int)cap - 14; i++) {
+      if (!h[i]) continue;
+      if (i == N - 1) n += snprintf(s + n, cap - n, "%s12+:%u", n ? " " : "", h[i]);
+      else n += snprintf(s + n, cap - n, "%s%d.%d:%u", n ? " " : "", i / 2, i % 2 * 5, h[i]);
+    }
+    return n;
+  }
 };
 struct Verdict { const char *code, *title, *help; };
 

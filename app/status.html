@@ -12,7 +12,7 @@ td{padding:.5rem 0;border-top:1px solid #35302a}td:last-child{text-align:right;f
 <h1 id="title">Asking the dongle…</h1><p id="help"></p><table id="rows"></table><p><a href="/log.txt" download="xc70-dongle-log.txt">Download the log</a> (the last 10 times the dongle had power)</p><p id="lost" hidden>No answer from the dongle. Check that the phone is still on its Wi-Fi.</p>
 </main><script>
 const $ = i => document.getElementById(i);
-const ROWS = [['kbps', 'Listening at', ' kbps'], ['frames_s', 'Messages heard per second', ''], ['frames', 'Messages heard in total', ''], ['bus_errors', 'Unreadable signals', ''],
+const ROWS = [['kbps', 'Listening at', ' kbps'], ['frames_s', 'Messages heard per second', ''], ['frames', 'Messages heard in total', ''], ['heard_at', 'Heard at each speed', ''], ['bus_errors', 'Unreadable signals', ''], ['errors_at', 'Unreadable at each speed', ''],
   ['replies', 'Answers to our requests', ''], ['timeouts', 'Requests without an answer', ''], ['refused', 'Requests refused', ''],
   ['self_test', 'Last CAN board self-test', ''], ['state', 'State', ''], ['up_s', 'Running for', ' s'], ['build', 'Firmware', '']];
 async function tick() {

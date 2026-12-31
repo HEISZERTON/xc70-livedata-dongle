@@ -7,7 +7,7 @@ const app = f => fs.readFileSync(path.join(__dirname, '../../app', f), 'utf8');
   const b = await chromium.launch(), p = await b.newPage({viewport: {width: 390, height: 844}});
   const errs = []; p.on('pageerror', e => errs.push(String(e)));
   let sock, status = {code: 'silent', title: 'Nothing is heard from the car', help: 'Turn the ignition on.', state: 'listening', kbps: 500, frames: 0, frames_s: 0,
-    bus_errors: 0, replies: 0, timeouts: 0, refused: 0, rx_alive: true, self_test: 'FAILED', up_s: 12, build: '2'};
+    heard_at: '500 kbps: 0, 250: 0, 125: 0', errors_at: '500 kbps: 0, 250: 0, 125: 0', bus_errors: 0, replies: 0, timeouts: 0, refused: 0, rx_alive: true, self_test: 'FAILED', up_s: 12, build: '2'};
   await p.route('http://192.168.4.1/**', r => {
     const u = new URL(r.request().url()).pathname;
     if (u === '/status.json') return r.fulfill({json: status});

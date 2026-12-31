@@ -25,6 +25,15 @@ static int verdicts() {
     t.errorsNow = true; CHECK(is(t, "garbled"));
     t.framesNow = true; CHECK(is(t, "checking"));
   }
+  {
+    Pulses p;
+    char t[260];
+    p.add(true, 2050); p.add(true, 1900); p.add(true, 4000); p.add(true, 99000); p.add(false, 600);
+    Pulses::text(p.low, t, sizeof t); CHECK(!strcmp(t, "2.0:2 4.0:1 12+:1"));
+    Pulses::text(p.high, t, sizeof t); CHECK(!strcmp(t, "0.5:1"));
+    for (auto &x : p.low) x = 600;
+    CHECK(Pulses::text(p.low, t, sizeof t) < (int)sizeof t);
+  }
   Facts f = {};
   f.kbps = 500;
   CHECK(is(f, "no_transceiver"));
